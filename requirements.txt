@@ -1,0 +1,5 @@
+langgraph
+langchain-openai
+pydantic
+python-dotenv
+zstandard<0.24
