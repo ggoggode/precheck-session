@@ -1,16 +1,24 @@
 import os
+import httpx2
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
 from agent.prompts import load_prompt
 from agent.slot_config import QUESTIONS, compute_missing
 from agent.state import AgentState
-from agent.sample_data import sample_evidences
+from tests.sample_evidences import sample_evidences
 from common.schemas import Slots, ExtractedSlots
 
 load_dotenv()
 
-llm = ChatOpenAI(model=os.getenv("LLM_MODEL", "gpt-4o-mini"), temperature=0)
+_http = httpx2.Client(headers={"Accept-Encoding": "identity"})
+
+llm = ChatOpenAI(
+    model=os.getenv("LLM_MODEL", "gpt-4o-mini"),
+    temperature=0,
+    http_client=_http,
+)
+
 extractor = llm.with_structured_output(ExtractedSlots)
 SYSTEM = load_prompt("extract")
 

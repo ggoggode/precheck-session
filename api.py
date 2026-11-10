@@ -1,0 +1,78 @@
+import uuid
+from dotenv import load_dotenv
+load_dotenv()
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+from agent.graph import build_graph, build_answer_graph
+
+app = FastAPI(title="개인정보 사전 검토 - 되묻기·검증")
+
+graph = build_graph()
+answer_graph = build_answer_graph()
+
+# 세션 저장소
+SESSIONS: dict[str, dict] = {}
+
+INIT = {"slots": None, "answers": {}, "missing": [], "questions": [],
+        "ask_count": 0, "evidences": [], "labeled": [], "verdict": {}, "final": {}, "step": ""}
+
+
+# 요청 바디
+class MessageBody(BaseModel):
+    message: str
+
+class AnswerBody(BaseModel):
+    answers: dict
+
+
+# 응답 만들기
+def to_response(sid: str, s: dict) -> dict:
+    if s["step"] in ("asking",):
+        return {"session_id": sid, "type": "question",
+                "slots": s["slots"].model_dump(),
+                "questions": s["questions"]}
+    # 검증까지 끝난 경우
+    return {"session_id": sid, "type": "validated",
+            "slots": s["slots"].model_dump(),
+            "labeled": s["labeled"]}
+
+
+# 세션 생성 API
+@app.post("/sessions")
+def create_session():
+    sid = f"sess_{uuid.uuid4().hex[:8]}"
+    SESSIONS[sid] = {**INIT}
+    return {"session_id": sid}
+
+
+# 질문 입력 API
+@app.post("/sessions/{sid}/messages")
+def post_message(sid: str, body: MessageBody):
+    if sid not in SESSIONS:
+        raise HTTPException(404, "세션 없음")
+    s = graph.invoke({**INIT, "query": body.message})
+    SESSIONS[sid] = s
+    return to_response(sid, s)
+
+ 
+# 되묻기 답 API
+@app.post("/sessions/{sid}/answers")
+def post_answers(sid: str, body: AnswerBody):
+    if sid not in SESSIONS:
+        raise HTTPException(404, "세션 없음")
+    s = answer_graph.invoke({**SESSIONS[sid], "answers": body.answers})
+    SESSIONS[sid] = s
+    return to_response(sid, s)
+
+
+# 현재 상태 API
+@app.get("/sessions/{sid}/state")
+def get_state(sid: str):
+    if sid not in SESSIONS:
+        raise HTTPException(404, "세션 없음")
+    s = SESSIONS[sid]
+    return {"session_id": sid, "step": s["step"],
+            "slots": s["slots"].model_dump() if s["slots"] else None,
+            "missing": s["missing"]}
