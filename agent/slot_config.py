@@ -64,3 +64,10 @@ QUESTIONS = {
         ],
     },
 }
+
+
+def compute_missing(slots) -> list[str]:
+    required = set()
+    for issue in slots.issue_type:
+        required.update(REQUIRED.get(issue, []))
+    return [s for s in required if getattr(slots, s) is None]

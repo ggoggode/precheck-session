@@ -1,24 +1,31 @@
-# TODO: FastAPI /sessions API로 대체
 from dotenv import load_dotenv
 load_dotenv()
 
-from agent.graph import build_graph
+from agent.graph import build_graph, build_answer_graph
+
+INIT = {"slots": None, "answers": {}, "missing": [], "questions": [],
+        "ask_count": 0, "evidences": [], "labeled": [], "verdict": {}, "final": {}, "step": ""}
 
 graph = build_graph()
-queries = [
-       "제휴사 B한테 당첨자 정보 넘기고 B 상품 안내 문자도 보내려고요",
-       "상담 녹취 파일 몇 년 보관해야 하나요?",
-       "고객 문의 내용을 해외 AI 요약 서비스에 넣어도 되나요?",
-   ]
+answer_graph = build_answer_graph()
 
-for query in queries:
-    result = graph.invoke({"query": query, "slots": None, "missing": [], "questions": []})
+query = "제휴사 카드사한테 응모자 정보 넘기고 카드 발급 안내 문자도 보내려고요"
+s = graph.invoke({**INIT, "query": query})
 
-    print("=" * 60)
-    print("질문:", query)
-    print("쟁점:", result["slots"].issue_type)
-    print("채워진 슬롯:", {k: v for k, v in result["slots"].model_dump().items() if v})
-    print("빈 슬롯:", result["missing"])
-    print("되묻기:")
-    for q in result["questions"]:
-        print(f"  - [{q['slot']}] {q['text']}")
+print("=" * 60)
+print("질문:", query)
+print("쟁점:", s["slots"].issue_type)
+print("빈 슬롯:", s["missing"])
+for q in s["questions"]:
+    print(f"  되묻기 - [{q['slot']}] {q['text']}")
+
+print("=" * 60)
+print("답변: counterparty_use=own_use, data_origin=our_member")
+s2 = answer_graph.invoke({**s, "answers": {"counterparty_use": "own_use", "data_origin": "our_member"}})
+
+print("빈 슬롯:", s2["missing"], "/ step:", s2["step"])
+if s2["step"] == "done":
+    print("\n[검증 라벨]")
+    for e in s2["labeled"]:
+        mark = e["article"] or e["source_title"]
+        print(f"  {mark} → {e['binding']} {e['warnings']}")

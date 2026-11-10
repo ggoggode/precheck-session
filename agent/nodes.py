@@ -1,29 +1,85 @@
 import os
-
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
 from agent.prompts import load_prompt
-from agent.slot_config import REQUIRED, QUESTIONS
+from agent.slot_config import QUESTIONS, compute_missing
 from agent.state import AgentState
+from agent.sample_data import sample_evidences
 from common.schemas import Slots, ExtractedSlots
 
 load_dotenv()
 
 llm = ChatOpenAI(model=os.getenv("LLM_MODEL", "gpt-4o-mini"), temperature=0)
 extractor = llm.with_structured_output(ExtractedSlots)
-
 SYSTEM = load_prompt("extract")
 
+BINDING = {
+    "law": "mandatory", "decree": "mandatory", "notice": "mandatory",
+    "guide": "recommended",
+    "qa": "reference", "decision": "reference", "dispute": "reference", "precedent": "reference",
+    "internal": "internal",
+}
+
+
+def _questions_for(missing: list[str]) -> list[dict]:
+    return [{"slot": s, **QUESTIONS[s]} for s in missing]
+
+
+# 추출
 def extract(state: AgentState) -> AgentState:
     extracted = extractor.invoke([("system", SYSTEM), ("human", state["query"])])
-    slots = Slots(**extracted.model_dump()) 
+    slots = Slots(**extracted.model_dump())
+    missing = compute_missing(slots)
+    return {**state, "slots": slots, "missing": missing,
+            "questions": _questions_for(missing),
+            "ask_count": state.get("ask_count", 0),
+            "step": "asking" if missing else "ready"}
 
-    required = set()
-    for issue in slots.issue_type:
-        required.update(REQUIRED.get(issue, []))
 
-    missing = [s for s in required if getattr(slots, s) is None]
-    questions = [{"slot": s, **QUESTIONS[s]} for s in missing]
+# 되묻기 답 반영
+def apply_answers(state: AgentState) -> AgentState:
+    slots = state["slots"]
+    for key, value in state.get("answers", {}).items():
+        if hasattr(slots, key):
+            setattr(slots, key, value)
+    missing = compute_missing(slots)
+    return {**state, "slots": slots, "missing": missing,
+            "questions": _questions_for(missing),
+            "answers": {}, "ask_count": state.get("ask_count", 0) + 1,
+            "step": "asking" if missing else "ready"}
 
-    return {**state, "slots": slots, "missing": missing, "questions": questions}
+
+# 검색
+def search(state: AgentState) -> AgentState:
+    # TODO: /search API 연동
+    evidences = sample_evidences(state["query"], state["slots"].model_dump())
+    return {**state, "evidences": evidences}
+
+
+# 시점·구속력 검증
+def validate(state: AgentState) -> AgentState:
+    amended_map = {e["article_key"]: e.get("amended_date")
+                   for e in state["evidences"] if e.get("article_key")}
+
+    labeled = []
+    for e in state["evidences"]:
+        warnings = []
+        binding = BINDING.get(e["source_type"], "reference")
+
+        if e.get("decision_date"):
+            for art in e.get("cited_articles", []):
+                amd = amended_map.get(art)
+                if amd and e["decision_date"] < amd:
+                    warnings.append(f"이 사례({e['decision_date']}) 이후 {art} 개정됨, 재확인 필요")
+
+        if e["status"] == "repealed":
+            warnings.append("폐지된 조문")
+        elif e["status"] == "pending":
+            warnings.append(f"{e.get('effective_date')} 시행 예정")
+        elif e["status"] == "superseded":
+            warnings.append("대체된 구판 문서")
+
+        labeled.append({**e, "binding": binding, "warnings": warnings,
+                        "is_valid": e["status"] == "current"})
+    return {**state, "labeled": labeled, "step": "done"}

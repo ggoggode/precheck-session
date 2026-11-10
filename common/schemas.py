@@ -1,6 +1,8 @@
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
+
+# 슬롯
 class Slots(BaseModel):
     issue_type: list[Literal["제공/위탁", "마케팅", "민감정보", "국외·AI", "보관·파기"]] = Field(default_factory=list)
     data_origin: Optional[Literal["our_member", "third_party", "unknown"]] = None
@@ -11,6 +13,8 @@ class Slots(BaseModel):
     storage: Optional[Literal["domestic_no_train", "foreign", "ai_training", "unknown"]] = None
     law_area: list[Literal["pipa", "network", "safety_notice"]] = Field(default_factory=lambda: ["pipa"])
 
+
+# LLM 추출 (unknown 없음, 질문에 없으면 null)
 class ExtractedSlots(BaseModel):
     issue_type: list[Literal["제공/위탁", "마케팅", "민감정보", "국외·AI", "보관·파기"]] = Field(default_factory=list)
     data_origin: Optional[Literal["our_member", "third_party"]] = Field(
@@ -18,10 +22,40 @@ class ExtractedSlots(BaseModel):
     counterparty: Optional[Literal["domestic_vendor", "foreign_vendor", "internal_dept", "none"]] = Field(
         None, description="정보를 넘기는 상대가 명시된 경우만")
     counterparty_use: Optional[Literal["delegated_only", "own_use"]] = Field(
-        None, description="상대방이 '자기 사업·마케팅에 쓴다'고 명시되면 own_use, '우리 일만 대행한다'고 명시되면 delegated_only. 상대방 상품을 홍보하는 등 애매하면 반드시 null")
+        None, description="상대방이 '자기 사업·마케팅에 쓴다'고 명시되면 own_use, '우리 일만 대행한다'고 명시되면 delegated_only. 애매하면 반드시 null")
     purpose: Optional[Literal["service", "marketing", "event", "analytics", "legal"]] = None
     data_items: Optional[Literal["general", "sensitive", "unique_id", "financial"]] = Field(
         None, description="주민번호·건강·결제 등 정보 항목이 명시된 경우만")
     storage: Optional[Literal["domestic_no_train", "foreign", "ai_training"]] = Field(
         None, description="해외 보관·AI 학습 여부가 명시된 경우만")
     law_area: list[Literal["pipa", "network", "safety_notice"]] = Field(default_factory=lambda: ["pipa"])
+
+
+# 근거 (search 결과)
+class Evidence(BaseModel):
+    chunk_id: str
+    text: str
+    source_type: str                       # law | decree | notice | guide | qa | decision | dispute | precedent | internal
+    source_title: str
+    law_area: Optional[str] = None
+    article: Optional[str] = None
+    article_key: Optional[str] = None
+    section_path: Optional[str] = None
+    effective_date: Optional[str] = None
+    amended_date: Optional[str] = None
+    published_date: Optional[str] = None
+    decision_date: Optional[str] = None
+    cited_articles: list[str] = Field(default_factory=list)
+    status: str = "current"                 # current | repealed | pending | superseded
+    processing_types: list[str] = Field(default_factory=list)
+    obligated_parties: list[str] = Field(default_factory=list)
+    outcome: Optional[str] = None
+    score: Optional[float] = None
+    url: Optional[str] = None
+
+
+# 검증 라벨 근거
+class LabeledEvidence(Evidence):
+    binding: str                            # mandatory | recommended | reference | cert_req | internal
+    warnings: list[str] = Field(default_factory=list)
+    is_valid: bool = True
