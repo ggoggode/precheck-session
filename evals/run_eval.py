@@ -149,14 +149,56 @@ def eval_split(cases, label, extract):
     }
 
 
-def run_live(split="all", as_json=None):
-    from agent.nodes import extract  
+def run_live(split="all", as_json=None, repeat=1):
+    import io, contextlib, statistics
+    from agent.nodes import extract
     labels = ["dev", "test"] if split == "all" else [split]
     out = {}
     for lb in labels:
-        out[lb] = eval_split(by_split(lb), lb, extract)
-    if "dev" in out and "test" in out:
+        cases = by_split(lb)
+        if repeat <= 1:
+            out[lb] = eval_split(cases, lb, extract)
+            continue
+        # N회 반복: eval_split 출력은 숨기고 결과만 모아 평균±분산
+        runs = []
+        for _ in range(repeat):
+            with contextlib.redirect_stdout(io.StringIO()):
+                runs.append(eval_split(cases, lb, extract))
+        n = runs[0]["n"]
+
+        def series(f):
+            return [f(r) for r in runs]
+
+        def fmt(s, pct=True):
+            m = statistics.mean(s)
+            sd = statistics.pstdev(s) if len(s) > 1 else 0.0
+            if pct:
+                return f"{m:.1%} ± {sd:.1%}   [{min(s):.0%}–{max(s):.0%}]"
+            return f"{m:.1f} ± {sd:.1f}   [{min(s):.0f}–{max(s):.0f}]"
+
+        issue = series(lambda r: r["issue_exact"] / r["n"])
+        slot = series(lambda r: r["slot_accuracy"])
+        ask = series(lambda r: r["ask_exact"] / r["n"])
+        hall = series(lambda r: len(r["hallucinations"]))
+        passes = {}
+        for r in runs:
+            for row in r["rows"]:
+                passes[row["id"]] = passes.get(row["id"], 0) + (1 if row["ask_ok"] else 0)
+        unstable = [f"{cid}({p}/{repeat})" for cid, p in passes.items() if 0 < p < repeat]
+
+        print(f"\n================  [{lb}]  {n}개 × {repeat}회  ================")
+        print(f"1) 쟁점 분류 정확도   : {fmt(issue)}")
+        print(f"2) 슬롯 추출 정확도   : {fmt(slot)}")
+        print(f"3) 슬롯 환각(되묻기 깨짐): {fmt(hall, pct=False)}건")
+        print(f"4) 되묻기 정확도     : {fmt(ask)}")
+        print(f"   되묻기 불안정 케이스(실행마다 뒤집힘): {unstable or '없음'}")
+        out[lb] = {"repeat": repeat, "issue": issue, "slot": slot, "ask": ask,
+                   "halluc": hall, "unstable": unstable}
+
+    if repeat <= 1 and "dev" in out and "test" in out:
         print("\n※ test = 프롬프트가 못 본 held-out. 대표 수치는 test 를 쓴다.")
+    if repeat > 1:
+        print("\n※ ± 는 표준편차, [ ] 는 최소–최대. 범위가 넓으면 N이 작아 불안정하다는 뜻. 대표는 test.")
     if as_json:
         with open(as_json, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False, indent=2)
@@ -167,6 +209,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="LLM 없이 평가셋 정합성만 검증")
     ap.add_argument("--split", choices=["dev", "test", "all"], default="all")
+    ap.add_argument("--repeat", type=int, default=1, help="전체 평가를 N회 반복해 평균±분산 측정")
     ap.add_argument("--json", metavar="PATH", help="live 결과를 JSON으로 저장")
     args = ap.parse_args()
 
@@ -178,7 +221,7 @@ def main():
         print("\n정합성 실패 → live 평가 중단."); sys.exit(1)
 
     print("\n=== live 평가 (모델 호출) ===")
-    run_live(args.split, args.json)
+    run_live(args.split, args.json, args.repeat)   
 
 
 if __name__ == "__main__":
