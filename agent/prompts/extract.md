@@ -45,7 +45,7 @@
   (B 상품 홍보는 B 이익이지만, B가 우리 대행인지 자기 사업인지 질문만으로 확정 불가 → null)
 - "B가 자기 고객 유치에 쓴대요" → counterparty_use=own_use
 - "B는 발송만 대행하고 데이터는 안 써요" → counterparty_use=delegated_only
-- "외부 서버/클라우드에 우리 데이터를 올려요" → issue=[제공/위탁], counterparty=domestic_vendor, counterparty_use=null
+- "외부 서버/클라우드에 우리 데이터를 올려요" → issue=[제공/위탁], counterparty=null, counterparty_use=null
   (올리기만 해선 그 업체가 데이터에 관여·접근하는지 불명 → null. '저장'이라는 말에 보관·파기로 오판하지 말 것)
 
 [law_area] 기본 ["pipa"]. 광고·문자 등 전송 맥락이 있으면 "network" 추가.
