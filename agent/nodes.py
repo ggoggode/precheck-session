@@ -50,6 +50,8 @@ def apply_answers(state: AgentState) -> AgentState:
     slots = state["slots"]
     for key, value in state.get("answers", {}).items():
         if hasattr(slots, key):
+            if isinstance(value, str) and not value.strip():
+                value = None  # 직접입력 빈칸은 미응답으로 → 필요 시 다시 되묻기
             setattr(slots, key, value)
     missing = compute_missing(slots)
     return {**state, "slots": slots, "missing": missing,
