@@ -2,8 +2,15 @@ REQUIRED = {
     "제공/위탁": ["data_origin", "counterparty", "counterparty_use"],
     "마케팅": ["counterparty", "purpose"],
     "민감정보": ["data_items"],
-    "국외·AI": ["counterparty", "storage"],
+    "국외·AI": ["counterparty", "storage_location", "ai_training"],
     "보관·파기": ["purpose", "data_items"],
+}
+
+CONDITIONAL = {
+    "counterparty_name": {
+        "issues": {"제공/위탁", "국외·AI"},
+        "when": lambda s: s.counterparty not in (None, "none", "unknown"),
+    },
 }
 
 QUESTIONS = {
@@ -63,6 +70,45 @@ QUESTIONS = {
             {"value": "unknown", "label": "모름"},
         ],
     },
+    # --- 사내 DB 조회용 추가 슬롯 (혜원 /judge 연동) ---
+    "counterparty_name": {
+        "text": "상대 업체(또는 판매자) 이름이 무엇인가요?",
+        "input": "text", "placeholder": "예: B고객센터, 판매자X",
+    },
+    "sub_vendor_name": {
+        "text": "(재위탁이면) 다시 맡기는 업체 이름이 무엇인가요?",
+        "input": "text", "placeholder": "예: 베타AI",
+    },
+    "purpose_detail": {
+        "text": "구체적인 목적이 무엇인가요?",
+        "input": "text", "placeholder": "예: 리뷰 이벤트, 상담 내용 요약",
+    },
+    "storage_location": {
+        "text": "보관 위치가 국내인가요, 해외인가요?",
+        "options": [
+            {"value": "domestic", "label": "국내"},
+            {"value": "foreign", "label": "해외"},
+            {"value": "unknown", "label": "모름"},
+        ],
+    },
+    "ai_training": {
+        "text": "AI 학습에 사용하나요?",
+        "options": [
+            {"value": "no", "label": "사용 안 함"},
+            {"value": "yes", "label": "사용함"},
+            {"value": "unknown", "label": "모름"},
+        ],
+    },
+    "counterparty_relation": {
+        "text": "상대방이 어떤 관계인가요?",
+        "options": [
+            {"value": "vendor", "label": "수탁사"},
+            {"value": "sub_vendor", "label": "수탁사의 하위 업체"},
+            {"value": "seller", "label": "입점 판매자"},
+            {"value": "third_party", "label": "제3자"},
+            {"value": "unknown", "label": "모름"},
+        ],
+    },
 }
 
 
@@ -70,4 +116,7 @@ def compute_missing(slots) -> list[str]:
     required = set()
     for issue in slots.issue_type:
         required.update(REQUIRED.get(issue, []))
+    for slot, rule in CONDITIONAL.items():
+        if rule["issues"] & set(slots.issue_type) and rule["when"](slots):
+            required.add(slot)
     return [s for s in required if getattr(slots, s) is None]

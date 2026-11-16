@@ -49,3 +49,12 @@
   (올리기만 해선 그 업체가 데이터에 관여·접근하는지 불명 → null. '저장'이라는 말에 보관·파기로 오판하지 말 것)
 
 [law_area] 기본 ["pipa"]. 광고·문자 등 전송 맥락이 있으면 "network" 추가.
+[추가 슬롯 — 사내 현황 대조용]
+아래 슬롯도 '질문에 명시된 경우에만' 채우고, 없으면 null로 둡니다(추측 금지).
+
+- counterparty_name : 상대 업체·판매자의 '이름'이 문장에 나오면 그대로 적습니다(예: "B고객센터", "판매자X"). 이름이 없으면 null.
+- sub_vendor_name : 재위탁에서 다시 맡기는 업체 이름이 나오면 적습니다(예: "베타AI"). 없으면 null.
+- storage_location : 보관 위치가 국내면 domestic, 해외면 foreign. 안 나오면 null.
+- ai_training : AI 학습에 쓴다면 yes, 안 쓴다면 no. 안 나오면 null.
+- purpose_detail : 목적이 구체적으로 나오면 짧게 적습니다(예: "상담 내용 요약", "리뷰 이벤트"). 없으면 null.
+- counterparty_relation : 관계가 드러나면 vendor(수탁사)·sub_vendor(하위 업체)·seller(입점 판매자)·third_party(제3자) 중 하나. 애매하면 null.

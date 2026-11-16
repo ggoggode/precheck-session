@@ -11,6 +11,12 @@ class Slots(BaseModel):
     purpose: Optional[Literal["service", "marketing", "event", "analytics", "legal", "unknown"]] = None
     data_items: Optional[Literal["general", "sensitive", "unique_id", "financial", "unknown"]] = None
     storage: Optional[Literal["domestic_no_train", "foreign", "ai_training", "unknown"]] = None
+    counterparty_name: Optional[str] = None          # 상대 업체/판매자 이름 (사내 DB 조회 키)
+    sub_vendor_name: Optional[str] = None             # 재위탁 시 하위 업체 이름
+    storage_location: Optional[Literal["domestic", "foreign", "unknown"]] = None
+    ai_training: Optional[Literal["yes", "no", "unknown"]] = None
+    purpose_detail: Optional[str] = None              # 구체적 목적 (자유 입력)
+    counterparty_relation: Optional[Literal["vendor", "sub_vendor", "seller", "third_party", "unknown"]] = None
     law_area: list[Literal["pipa", "network", "safety_notice"]] = Field(default_factory=lambda: ["pipa"])
 
 
@@ -28,6 +34,18 @@ class ExtractedSlots(BaseModel):
         None, description="주민번호·건강·결제 등 정보 항목이 명시된 경우만")
     storage: Optional[Literal["domestic_no_train", "foreign", "ai_training"]] = Field(
         None, description="해외 보관·AI 학습 여부가 명시된 경우만")
+    counterparty_name: Optional[str] = Field(
+        None, description="상대 업체·판매자 이름이 명시된 경우만 (예: B고객센터, 판매자X)")
+    sub_vendor_name: Optional[str] = Field(
+        None, description="재위탁 시 다시 맡기는 업체 이름이 명시된 경우만 (예: 베타AI)")
+    storage_location: Optional[Literal["domestic", "foreign"]] = Field(
+        None, description="보관 위치(국내/해외)가 명시된 경우만")
+    ai_training: Optional[Literal["yes", "no"]] = Field(
+        None, description="AI 학습 사용 여부가 명시된 경우만")
+    purpose_detail: Optional[str] = Field(
+        None, description="구체적 목적이 명시된 경우만 (예: 리뷰 이벤트, 상담 내용 요약)")
+    counterparty_relation: Optional[Literal["vendor", "sub_vendor", "seller", "third_party"]] = Field(
+        None, description="상대와의 관계가 명시된 경우만")
     law_area: list[Literal["pipa", "network", "safety_notice"]] = Field(default_factory=lambda: ["pipa"])
 
 
