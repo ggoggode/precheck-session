@@ -1,9 +1,16 @@
 REQUIRED = {
-    "제공/위탁": ["data_origin", "counterparty", "counterparty_use", "counterparty_name"],
+    "제공/위탁": ["data_origin", "counterparty", "counterparty_use"],
     "마케팅": ["counterparty", "purpose"],
     "민감정보": ["data_items"],
-    "국외·AI": ["counterparty", "counterparty_name", "storage_location", "ai_training"],
+    "국외·AI": ["counterparty", "storage_location", "ai_training"],
     "보관·파기": ["purpose", "data_items"],
+}
+
+CONDITIONAL = {
+    "counterparty_name": {
+        "issues": {"제공/위탁", "국외·AI"},
+        "when": lambda s: s.counterparty not in (None, "none", "unknown"),
+    },
 }
 
 QUESTIONS = {
@@ -109,4 +116,7 @@ def compute_missing(slots) -> list[str]:
     required = set()
     for issue in slots.issue_type:
         required.update(REQUIRED.get(issue, []))
+    for slot, rule in CONDITIONAL.items():
+        if rule["issues"] & set(slots.issue_type) and rule["when"](slots):
+            required.add(slot)
     return [s for s in required if getattr(slots, s) is None]
