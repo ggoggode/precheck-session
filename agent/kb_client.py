@@ -79,3 +79,38 @@ def search(query: str, slots: dict, top_k: int = TOP_K, request_id: str = "") ->
         raise KBError("TRANSPORT_ERROR", str(last), req_id)
     _raise_for_error(last, req_id)
     return []
+
+
+def classify(query: str, slots: dict, evidences_with_labels: list[dict],
+             request_id: str = "") -> dict:
+    if not KB_URL:
+        return {"status": "insufficient_evidence", "issues": [],
+                "risk_factors": [], "legal_requirements": [], "insufficient": []}
+
+    req_id = request_id or f"session-{uuid.uuid4().hex[:8]}"
+    body = {
+        "query": query,
+        "slots": slots,
+        "evidences_with_labels": [{"chunk_id": e["chunk_id"]} for e in evidences_with_labels],
+        "request_id": req_id,
+    }
+    last = None
+    for attempt in range(3):              
+        try:
+            resp = _client.post(f"{KB_URL}/classify", json=body)
+            if resp.status_code == 502 and attempt < 2:
+                last = resp
+                time.sleep(2 ** attempt)
+                continue
+            _raise_for_error(resp, req_id)
+            return resp.json()
+        except httpx2.HTTPError as e:
+            last = e
+            if attempt < 2:
+                time.sleep(2 ** attempt)
+                continue
+            raise KBError("TRANSPORT_ERROR", str(e), req_id)
+    if isinstance(last, Exception):
+        raise KBError("TRANSPORT_ERROR", str(last), req_id)
+    _raise_for_error(last, req_id)
+    return {}

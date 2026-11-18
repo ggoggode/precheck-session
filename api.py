@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from agent.graph import build_graph, build_answer_graph
 from agent.kb_client import KBError
+from agent.action_client import ActionError
 
 app = FastAPI(title="개인정보 사전 검토 - 되묻기·검증")
 
@@ -17,10 +18,12 @@ answer_graph = build_answer_graph()
 SESSIONS: dict[str, dict] = {}
 
 INIT = {"session_id": "", "slots": None, "answers": {}, "missing": [], "questions": [],
-        "ask_count": 0, "evidences": [], "labeled": [], "verdict": {}, "final": {}, "step": ""}
+        "ask_count": 0, "evidences": [], "labeled": [], "classify_result": {},
+        "verdict": {}, "final": {}, "step": ""}
 
 
 @app.exception_handler(KBError)
+@app.exception_handler(ActionError)
 def _upstream_error(request, exc):
     return JSONResponse(
         status_code=502,
@@ -43,10 +46,15 @@ def to_response(sid: str, s: dict) -> dict:
         return {"session_id": sid, "type": "question",
                 "slots": s["slots"].model_dump(),
                 "questions": s["questions"]}
-    # 검증까지 끝난 경우
-    return {"session_id": sid, "type": "validated",
+    # 검증·판정까지 끝난 경우
+    resp = {"session_id": sid, "type": "validated",
             "slots": s["slots"].model_dump(),
             "labeled": s["labeled"]}
+    if s.get("classify_result"):
+        resp["classify_result"] = s["classify_result"]
+    if s.get("verdict"):
+        resp["verdict"] = s["verdict"]
+    return resp
 
 
 # 세션 생성 API

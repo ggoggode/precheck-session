@@ -12,6 +12,7 @@ class AgentState(TypedDict):
     ask_count: int          # 되묻기 횟수 (최대 3회)
     evidences: list[dict]   # search 결과
     labeled: list[dict]     # 검증 라벨 근거
-    verdict: dict           # classify 결과
+    verdict: dict           
+    classify_result: dict   
     final: dict             # review 결과
     step: str               # asking | ready | done

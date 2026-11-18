@@ -6,7 +6,8 @@ from langchain_openai import ChatOpenAI
 from agent.prompts import load_prompt
 from agent.slot_config import QUESTIONS, compute_missing
 from agent.state import AgentState
-from agent.kb_client import search as kb_search
+from agent.kb_client import search as kb_search, classify as kb_classify
+from agent.action_client import review as action_review
 from common.schemas import Slots, ExtractedSlots
 
 load_dotenv()
@@ -106,4 +107,27 @@ def validate(state: AgentState) -> AgentState:
 
         labeled.append({**e, "binding": binding, "warnings": warnings,
                         "is_valid": e["status"] == "current"})
-    return {**state, "labeled": labeled, "step": "done"}
+    return {**state, "labeled": labeled, "step": "validated"}
+
+
+# 처리 유형 판정 (classify)
+def classify(state: AgentState) -> AgentState:
+    result = kb_classify(
+        state["query"],
+        state["slots"].model_dump(),
+        state["labeled"],
+        request_id=state.get("session_id", ""),
+    )
+    return {**state, "classify_result": result, "step": "classified"}
+
+
+# 사내 현황 대조·최종 판정 (/review)
+def judge(state: AgentState) -> AgentState:
+    verdict = action_review(
+        state.get("session_id", ""),
+        state["query"],
+        state["slots"].model_dump(),
+        state.get("classify_result", {}),
+        state["labeled"],
+    )
+    return {**state, "verdict": verdict or {}, "step": "done"}
