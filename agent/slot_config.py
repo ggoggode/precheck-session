@@ -61,16 +61,6 @@ QUESTIONS = {
             {"value": "unknown", "label": "모름"},
         ],
     },
-    "storage": {
-        "text": "해외에 저장하거나 AI 학습에 쓰나요?",
-        "options": [
-            {"value": "domestic_no_train", "label": "국내 보관, 학습 안 함"},
-            {"value": "foreign", "label": "해외 보관"},
-            {"value": "ai_training", "label": "AI 학습에 사용"},
-            {"value": "unknown", "label": "모름"},
-        ],
-    },
-    # --- 사내 DB 조회용 추가 슬롯 (혜원 /judge 연동) ---
     "counterparty_name": {
         "text": "상대 업체(또는 판매자) 이름이 무엇인가요?",
         "input": "text", "placeholder": "예: B고객센터, 판매자X",
