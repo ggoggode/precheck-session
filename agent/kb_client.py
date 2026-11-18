@@ -19,7 +19,7 @@ class KBError(Exception):
         super().__init__(f"[{code}] {message}")
 
 
-def _raise_for_error(resp) -> None:
+def _raise_for_error(resp, req_id: str = "") -> None:
     if resp.status_code >= 400:
         try:
             err = resp.json().get("error")
@@ -29,20 +29,20 @@ def _raise_for_error(resp) -> None:
             err = {}
         raise KBError(err.get("code", f"HTTP_{resp.status_code}"),
                       err.get("message", resp.text[:200]),
-                      err.get("request_id", ""))
+                      err.get("request_id") or req_id)
 
 
 _REQUIRED_EV_FIELDS = ("chunk_id", "source_type", "status")
 
 
-def _validate_evidences(payload) -> list[dict]:
+def _validate_evidences(payload, req_id: str = "") -> list[dict]:
     if not isinstance(payload, dict) or not isinstance(payload.get("evidences"), list):
-        raise KBError("MALFORMED_RESPONSE", "응답에 evidences 배열이 없습니다")
+        raise KBError("MALFORMED_RESPONSE", "응답에 evidences 배열이 없습니다", req_id)
     out = []
     for e in payload["evidences"]:
         if not isinstance(e, dict) or any(f not in e for f in _REQUIRED_EV_FIELDS):
             raise KBError("MALFORMED_RESPONSE",
-                          f"근거에 필수 필드 누락: {_REQUIRED_EV_FIELDS}")
+                          f"근거에 필수 필드 누락: {_REQUIRED_EV_FIELDS}", req_id)
         out.append(e)
     return out
 
@@ -52,11 +52,12 @@ def search(query: str, slots: dict, top_k: int = TOP_K, request_id: str = "") ->
         from tests.sample_evidences import sample_evidences
         return sample_evidences(query, slots)
 
+    req_id = request_id or f"session-{uuid.uuid4().hex[:8]}"
     body = {
         "query": query,
         "slots": slots,
         "top_k_per_source": top_k,
-        "request_id": request_id or f"session-{uuid.uuid4().hex[:8]}",
+        "request_id": req_id,
     }
     last = None
     for attempt in range(3):
@@ -66,15 +67,15 @@ def search(query: str, slots: dict, top_k: int = TOP_K, request_id: str = "") ->
                 last = resp
                 time.sleep(1 * (attempt + 1))
                 continue
-            _raise_for_error(resp)
-            return _validate_evidences(resp.json())   # 순서 유지, 깨진 응답은 거름
+            _raise_for_error(resp, req_id)
+            return _validate_evidences(resp.json(), req_id)
         except httpx2.HTTPError as e:
             last = e
             if attempt < 2:
                 time.sleep(1 * (attempt + 1))
                 continue
-            raise KBError("TRANSPORT_ERROR", str(e))
+            raise KBError("TRANSPORT_ERROR", str(e), req_id)
     if isinstance(last, Exception):
-        raise KBError("TRANSPORT_ERROR", str(last))
-    _raise_for_error(last)
+        raise KBError("TRANSPORT_ERROR", str(last), req_id)
+    _raise_for_error(last, req_id)
     return []
