@@ -14,5 +14,6 @@ class AgentState(TypedDict):
     labeled: list[dict]     # 검증 라벨 근거
     verdict: dict           
     classify_result: dict   
+    review_skipped: bool
     final: dict             # review 결과
     step: str               # asking | ready | done

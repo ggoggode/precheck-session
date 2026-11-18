@@ -48,7 +48,7 @@ def extract(state: AgentState) -> AgentState:
 
 # 되묻기 답 반영
 def apply_answers(state: AgentState) -> AgentState:
-    slots = state["slots"]
+    slots = state["slots"].model_copy(deep=True)
     for key, value in state.get("answers", {}).items():
         if hasattr(slots, key):
             if isinstance(value, str) and not value.strip():
@@ -130,4 +130,5 @@ def judge(state: AgentState) -> AgentState:
         state.get("classify_result", {}),
         state["labeled"],
     )
-    return {**state, "verdict": verdict or {}, "step": "done"}
+    return {**state, "verdict": verdict or {},
+            "review_skipped": verdict is None, "step": "done"}

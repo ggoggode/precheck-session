@@ -10,6 +10,8 @@ from agent.graph import build_graph, build_answer_graph
 from agent.kb_client import KBError
 from agent.action_client import ActionError
 
+import logging
+
 app = FastAPI(title="개인정보 사전 검토 - 되묻기·검증")
 
 graph = build_graph()
@@ -19,16 +21,23 @@ SESSIONS: dict[str, dict] = {}
 
 INIT = {"session_id": "", "slots": None, "answers": {}, "missing": [], "questions": [],
         "ask_count": 0, "evidences": [], "labeled": [], "classify_result": {},
-        "verdict": {}, "final": {}, "step": ""}
+        "verdict": {}, "review_skipped": False, "final": {}, "step": ""
+        }
+
+_log = logging.getLogger("precheck.session")
 
 
 @app.exception_handler(KBError)
 @app.exception_handler(ActionError)
 def _upstream_error(request, exc):
+    req_id = getattr(exc, "request_id", "")
+    _log.warning("upstream error: code=%s detail=%s request_id=%s",
+                 exc.code, exc.message, req_id)
     return JSONResponse(
         status_code=502,
-        content={"error": {"code": exc.code, "message": exc.message,
-                           "request_id": getattr(exc, "request_id", "")}},
+        content={"error": {"code": "UPSTREAM_ERROR",
+                           "message": "연동 서비스 처리 중 오류가 발생했습니다.",
+                           "request_id": req_id}},
     )
 
 
@@ -54,6 +63,8 @@ def to_response(sid: str, s: dict) -> dict:
         resp["classify_result"] = s["classify_result"]
     if s.get("verdict"):
         resp["verdict"] = s["verdict"]
+    elif s.get("review_skipped"):
+        resp["review_status"] = "skipped"
     return resp
 
 
