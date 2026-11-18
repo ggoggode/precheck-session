@@ -3,6 +3,7 @@ from common.schemas import Slots
 
 
 class AgentState(TypedDict):
+    session_id: str         # 요청 추적용 (search/classify/review request_id)    
     query: str
     slots: Slots
     answers: dict           # {슬롯: 값}
