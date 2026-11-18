@@ -1,0 +1,8 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      APP_PORT: ${APP_PORT:-8001}
+    ports:
+      - "${APP_PORT:-8001}:8001"
