@@ -77,8 +77,14 @@ def _article_of(key: str) -> str:
 
 # 시점·구속력 검증
 def validate(state: AgentState) -> AgentState:
-    amended_map = {_article_of(e["article_key"]): e.get("amended_date")
-                   for e in state["evidences"] if e.get("article_key")}
+    amended_map: dict[str, str] = {}
+    for e in state["evidences"]:
+        if not e.get("article_key"):
+            continue
+        key = _article_of(e["article_key"])
+        amd = e.get("amended_date")
+        if amd and amd > amended_map.get(key, ""):
+            amended_map[key] = amd
 
     labeled = []
     for e in state["evidences"]:
@@ -87,7 +93,7 @@ def validate(state: AgentState) -> AgentState:
 
         if e.get("decision_date"):
             for art in e.get("cited_articles", []):
-                amd = amended_map.get(art)
+                amd = amended_map.get(_article_of(art))
                 if amd and e["decision_date"] < amd:
                     warnings.append(f"이 사례({e['decision_date']}) 이후 {art} 개정됨, 재확인 필요")
 

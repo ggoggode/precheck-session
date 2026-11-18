@@ -1,22 +1,28 @@
-import uuid
-from dotenv import load_dotenv
-load_dotenv()
-
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from agent.graph import build_graph, build_answer_graph
+from agent.kb_client import KBError
 
 app = FastAPI(title="개인정보 사전 검토 - 되묻기·검증")
 
 graph = build_graph()
 answer_graph = build_answer_graph()
 
-# 세션 저장소
 SESSIONS: dict[str, dict] = {}
 
-INIT = {"slots": None, "answers": {}, "missing": [], "questions": [],
+INIT = {"session_id": "", "slots": None, "answers": {}, "missing": [], "questions": [],
         "ask_count": 0, "evidences": [], "labeled": [], "verdict": {}, "final": {}, "step": ""}
+
+
+@app.exception_handler(KBError)
+def _upstream_error(request, exc):
+    return JSONResponse(
+        status_code=502,
+        content={"error": {"code": exc.code, "message": exc.message,
+                           "request_id": getattr(exc, "request_id", "")}},
+    )
 
 
 # 요청 바디
@@ -52,7 +58,7 @@ def create_session():
 def post_message(sid: str, body: MessageBody):
     if sid not in SESSIONS:
         raise HTTPException(404, "세션 없음")
-    s = graph.invoke({**INIT, "query": body.message})
+    s = graph.invoke({**INIT, "session_id": sid, "query": body.message})
     SESSIONS[sid] = s
     return to_response(sid, s)
 
@@ -62,7 +68,7 @@ def post_message(sid: str, body: MessageBody):
 def post_answers(sid: str, body: AnswerBody):
     if sid not in SESSIONS:
         raise HTTPException(404, "세션 없음")
-    s = answer_graph.invoke({**SESSIONS[sid], "answers": body.answers})
+    s = answer_graph.invoke({**SESSIONS[sid], "session_id": sid, "answers": body.answers})
     SESSIONS[sid] = s
     return to_response(sid, s)
 
