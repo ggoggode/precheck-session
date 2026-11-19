@@ -1,8 +1,10 @@
+import os
 import uuid
 from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -13,6 +15,15 @@ from agent.action_client import ActionError
 import logging
 
 app = FastAPI(title="개인정보 사전 검토 - 되묻기·검증")
+
+_cors_origins = [o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 graph = build_graph()
 answer_graph = build_answer_graph()
