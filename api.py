@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from agent.graph import build_graph, build_answer_graph
 from agent.kb_client import KBError
 from agent.action_client import ActionError
+from agent import followup
 
 import logging
 
@@ -116,3 +117,18 @@ def get_state(sid: str):
     return {"session_id": sid, "step": s["step"],
             "slots": s["slots"].model_dump() if s["slots"] else None,
             "missing": s["missing"]}
+
+# 추가 질의 API
+@app.post("/sessions/{sid}/followups")
+def post_followup(sid: str, body: followup.FollowupBody):
+    if not body.question.strip():
+        raise HTTPException(422, "질문이 비어 있음")
+    if sid in SESSIONS:
+        ctx = followup.context_from_session(SESSIONS[sid])
+        if ctx is None:
+            raise HTTPException(409, "아직 판정이 끝나지 않은 세션")
+    elif body.context is not None:
+        ctx = followup.context_from_body(body.context)  
+    else:
+        raise HTTPException(404, "세션 없음")
+    return {"session_id": sid, **followup.answer(ctx, body, request_id=sid)}
