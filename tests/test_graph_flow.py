@@ -121,3 +121,20 @@ def test_followup_uses_checkpointed_state(make_store, monkeypatch):
     make_store()   # 재시작해도 판정 맥락이 남아 있다
     assert client.post(f"/sessions/{sid}/followups", json={"question": "왜요?"}).status_code == 200
     assert "조건부 가능" in Fake.prompts[0] and "B고객센터" in Fake.prompts[0]
+
+
+def test_fresh_session_has_empty_state(make_store):
+    make_store()
+    sid = client.post("/sessions").json()["session_id"]
+    res = client.get(f"/sessions/{sid}/state")
+    assert res.status_code == 200
+    assert res.json() == {"session_id": sid, "step": "", "slots": None, "missing": []}
+
+
+def test_followup_before_review_is_409_even_with_context(make_store):
+    make_store()
+    sid = client.post("/sessions").json()["session_id"]
+    body = {"question": "왜요?", "context": {"question": "처음 질문", "verdict": "조건부 가능"}}
+    assert client.post(f"/sessions/{sid}/followups", json=body).status_code == 409   # 질문 전
+    client.post(f"/sessions/{sid}/messages", json={"message": "질문"})
+    assert client.post(f"/sessions/{sid}/followups", json=body).status_code == 409   # 되묻기 중

@@ -27,7 +27,7 @@ if _cors_origins:
         allow_headers=["*"],
     )
 
-# 세션 상태는 LangGraph 체크포인터(SQLite 파일)에 남는다. 서버가 재시작돼도 되묻기를 이어서 할 수 있다
+# 세션 상태는 LangGraph 체크포인터(SQLite 파일)에 남는다.
 SESSION_DB_PATH = os.getenv("SESSION_DB_PATH", "sessions.sqlite3")
 graph = build_graph(sqlite_checkpointer(SESSION_DB_PATH))
 store = SessionStore(graph, SESSION_DB_PATH)
@@ -112,22 +112,21 @@ def post_answers(sid: str, body: AnswerBody):
 # 현재 상태 API
 @app.get("/sessions/{sid}/state")
 def get_state(sid: str):
-    s = store.state(sid) if store.exists(sid) else None
-    if s is None:
+    if not store.exists(sid):
         raise HTTPException(404, "세션 없음")
+    s = store.state(sid) or {**INIT, "session_id": sid}
     return {"session_id": sid, "step": s["step"],
             "slots": s["slots"].model_dump() if s["slots"] else None,
             "missing": s["missing"]}
 
-
-# 추가 질의응답 API (판정이 끝난 검토에 담당자가 더 묻는 질문)
+# 추가 질의 API
 @app.post("/sessions/{sid}/followups")
 def post_followup(sid: str, body: followup.FollowupBody):
     if not body.question.strip():
         raise HTTPException(422, "질문이 비어 있음")
-    state = store.state(sid) if store.exists(sid) else None
-    if state is not None:
-        ctx = followup.context_from_session(state)
+    if store.exists(sid):
+        state = store.state(sid)
+        ctx = followup.context_from_session(state) if state else None   # 질문 전이거나 되묻기 중이면 판정이 없다
         if ctx is None:
             raise HTTPException(409, "아직 판정이 끝나지 않은 세션")
     elif body.context is not None:
