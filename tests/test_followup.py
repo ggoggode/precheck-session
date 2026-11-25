@@ -35,7 +35,7 @@ def fake(monkeypatch):
 
 
 def _done_session(sid: str):
-    api.SESSIONS[sid] = {
+    STATES[sid] = {
         **api.INIT, "step": "done", "query": "장바구니 고객에게 쿠폰 문자 보내도 되나요?",
         "slots": Slots(counterparty_name="D문자"),
         "labeled": [{"chunk_id": "PIPA:17:1@v2024-03-15", "text": "제3자 제공 ...", "source_type": "law",
@@ -47,6 +47,22 @@ def _done_session(sid: str):
 
 
 client = TestClient(api.app)
+
+STATES: dict[str, dict] = {}
+
+
+class _DictStore:
+    def exists(self, sid):
+        return sid in STATES
+
+    def state(self, sid):
+        return STATES.get(sid)
+
+
+@pytest.fixture(autouse=True)
+def _store(monkeypatch):
+    STATES.clear()
+    monkeypatch.setattr(api, "store", _DictStore())
 
 
 def test_answers_from_session(fake):
@@ -92,7 +108,7 @@ def test_missing_session_without_context_is_404(fake):
 
 
 def test_not_judged_yet_is_409(fake):
-    api.SESSIONS["sess_asking"] = {**api.INIT, "step": "asking"}
+    STATES["sess_asking"] = {**api.INIT, "step": "asking"}
     assert client.post("/sessions/sess_asking/followups", json={"question": "질문"}).status_code == 409
 
 
@@ -103,11 +119,12 @@ def test_empty_question_is_422(fake):
 
 def test_rereview_reason_kept_when_flagged(monkeypatch):
     monkeypatch.setattr(followup, "_answerer", FakeAnswerer(followup.FollowupAnswer(
-        answer="해외 보관이면 다시 검토해야 합니다.", needs_rereview=True,
+        answer="해외 보관이면 다시 검토해야 합니다.", evidence_ids=["PIPA:17:1@v2024-03-15"], needs_rereview=True,
         rereview_reason="보관 위치가 해외로 바뀜")))
     _done_session("sess_t3")
     body = client.post("/sessions/sess_t3/followups", json={"question": "해외 서버에 두면요?"}).json()
     assert body["needs_rereview"] is True and body["rereview_reason"] == "보관 위치가 해외로 바뀜"
+    assert body["evidences"] == []   # 다시 검토할 일이면 기존 근거 배지를 붙이지 않는다
 
 
 def test_answers_with_session_evidences_when_search_fails(fake, monkeypatch):
