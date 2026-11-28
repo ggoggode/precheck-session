@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api
+from tests.conftest import login_cookies
 from agent import followup
 from common.schemas import Slots
 
@@ -46,7 +47,7 @@ def _done_session(sid: str):
     }
 
 
-client = TestClient(api.app)
+client = TestClient(api.app, cookies=login_cookies())
 
 STATES: dict[str, dict] = {}
 
@@ -57,6 +58,9 @@ class _DictStore:
 
     def state(self, sid):
         return STATES.get(sid)
+
+    def owner(self, sid):
+        return None
 
 
 @pytest.fixture(autouse=True)

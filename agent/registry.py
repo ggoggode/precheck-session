@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 
 from agent.action_client import ACTION_URL, _client
+from agent.auth import service_headers
 
 _log = logging.getLogger("precheck.registry")
 _TTL = float(os.getenv("REGISTRY_TTL", "60"))
@@ -34,9 +35,14 @@ _cache: dict = {"at": 0.0, "data": None}
 
 
 def _fetch() -> Registry:
-    vendors = _client.get(f"{ACTION_URL}/internal/vendors", timeout=5).json()
-    partners = _client.get(f"{ACTION_URL}/internal/partners", timeout=5).json()
-    channels = _client.get(f"{ACTION_URL}/internal/consents/channels", timeout=5).json()
+    def get(path: str):
+        resp = _client.get(f"{ACTION_URL}{path}", timeout=5, headers=service_headers())
+        resp.raise_for_status()
+        return resp.json()
+
+    vendors = get("/internal/vendors")
+    partners = get("/internal/partners")
+    channels = get("/internal/consents/channels")
     return Registry(
         vendors={v["name"]: tuple(v.get("subcontractors") or []) for v in vendors},
         partners=tuple(p["name"] for p in partners),

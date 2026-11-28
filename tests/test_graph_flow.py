@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api
+from tests.conftest import login_cookies
 from agent import graph as graph_mod
 from agent.session_store import SessionStore
 from common.schemas import Slots
@@ -60,7 +61,7 @@ def make_store(monkeypatch, tmp_path):
     return make
 
 
-client = TestClient(api.app)
+client = TestClient(api.app, cookies=login_cookies())
 
 
 def test_ask_then_resume_after_restart(make_store):

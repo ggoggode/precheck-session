@@ -158,6 +158,7 @@ def judge(state: AgentState) -> AgentState:
         state["slots"].model_dump(),
         state.get("classify_result", {}),
         state["labeled"],
+        actor_id=state.get("user_id"),
     )
     return {**state, "verdict": verdict or {},
             "review_skipped": verdict is None, "step": "done"}
