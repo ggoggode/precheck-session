@@ -196,3 +196,74 @@ def test_country_name_in_re_entrustment_means_foreign_storage():
     s, _ = normalize(Slots(counterparty_name="L택배", sub_vendor_name="별빛물류"), q, REG)
     assert s.storage_location is None
 
+
+def test_registered_domestic_vendor_not_marked_foreign_in_overseas_re_entrustment():
+    reg = Registry(vendors={"K센터": ()}, vendor_locations={"K센터": "국내"})
+    q = "K센터가 상담 요약을 싱가포르 업체 하루톡에 재위탁한대요"
+    s, _ = normalize(Slots(counterparty_name="K센터", counterparty="foreign_vendor", sub_vendor_name="하루톡"), q, reg)
+    assert s.counterparty == "domestic_vendor"
+    assert s.storage_location == "foreign"  # 해외는 재수탁 업체의 보관 위치로 남는다
+    assert s.storage == "foreign"
+
+
+def test_answers_update_combined_storage():
+    from agent.nodes import apply_answers
+    slots = Slots(issue_type=["제공/위탁"], counterparty="domestic_vendor", counterparty_name="K센터",
+                  sub_vendor_name="하루톡", data_origin="our_member", counterparty_use="delegated_only")
+    out = apply_answers({"slots": slots, "answers": {"storage_location": "foreign", "ai_training": "no"}, "ask_count": 0})
+    assert out["slots"].storage == "foreign"
+    out = apply_answers({"slots": slots, "answers": {"storage_location": "domestic", "ai_training": "yes"}, "ask_count": 0})
+    assert out["slots"].storage == "ai_training"
+
+
+def test_registered_seller_name_restored_when_extraction_drops_it():
+    q = "판매자Q가 자기 신상품 홍보하려고 회원 연락처를 달래요"
+    s, _ = normalize(Slots(issue_type=["마케팅"], counterparty="domestic_vendor", counterparty_name=None), q, REG)
+    assert s.counterparty_name == "판매자Q"
+    assert s.counterparty_relation == "seller"
+
+
+def test_marketing_with_counterparty_asks_name():
+    from agent.slot_config import compute_missing
+    s = Slots(issue_type=["마케팅"], counterparty="domestic_vendor", data_origin="our_member", purpose="marketing")
+    assert "counterparty_name" in compute_missing(s)
+    s = Slots(issue_type=["마케팅"], counterparty="none", data_origin="our_member", purpose="marketing")
+    assert "counterparty_name" not in compute_missing(s)
+
+
+def test_known_channel_restores_origin_after_unsupported_third_party():
+    q = "이벤트 응모 고객한테 할인 광고 문자를 직접 보내려고요"
+    s, _ = normalize(Slots(data_origin="third_party"), q, REG)
+    assert s.collection_channel == "이벤트 응모"
+    assert s.data_origin == "our_member"
+
+
+def test_precedent_warning_lists_amended_articles_from_all_excerpts():
+    from agent.nodes import validate
+    law = lambda key, amd: {"chunk_id": f"{key}@v1", "article_key": key, "amended_date": amd, "source_type": "law",
+                            "status": "current"}
+    prec = lambda part, arts: {"chunk_id": f"QA:A:{part}@v1", "decision_date": "2020-01-01", "cited_articles": arts,
+                               "source_type": "precedent", "status": "current"}
+    evs = [law("PIPA:17:1", "2023-03-14"), law("PIPA:26:1", "2023-03-14"),
+           prec("r01", ["PIPA:17:1"]), prec("r02", ["PIPA:26:1"])]
+    labeled = validate({"evidences": evs})["labeled"]
+    warns = [w for e in labeled if e["chunk_id"].startswith("QA:A") for w in e["warnings"]]
+    assert len(warns) == 1
+    assert "PIPA:17:1" in warns[0] and "PIPA:26:1" in warns[0]
+
+
+def test_case_of_groups_excerpts_by_precedent():
+    from agent.nodes import _case_of
+    assert _case_of("PREC:2016do13263:r05@v1") == "PREC:2016do13263"
+    assert _case_of("PIPC_DEC:2026-011-075:o01@v1") == "PIPC_DEC:2026-011-075"
+    assert _case_of("QA-A:r01") == _case_of("QA-A:r02") == "QA-A"
+
+
+def test_sensitive_issue_needs_sensitive_words():
+    q = "해외 업체 코랄AI에 상담 녹취를 넘겨 요약을 맡기려고요"
+    s, _ = normalize(Slots(issue_type=["제공/위탁", "민감정보"], data_items="sensitive"), q, REG)
+    assert "민감정보" not in s.issue_type and s.data_items is None
+    q = "L택배에 넘기는 상담 녹취에 고객 건강 상담 내용이 들어 있어요"
+    s, _ = normalize(Slots(issue_type=["제공/위탁", "민감정보"], data_items="sensitive"), q, REG)
+    assert "민감정보" in s.issue_type and s.data_items == "sensitive"
+

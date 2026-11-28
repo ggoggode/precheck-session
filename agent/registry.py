@@ -22,6 +22,7 @@ class Registry:
     vendors: dict[str, tuple[str, ...]] = field(default_factory=dict)  # 위탁 업체 → 등록된 재수탁 업체
     partners: tuple[str, ...] = ()                                     # 입점 판매자
     channels: tuple[str, ...] = ()                                     # 고객 정보 수집 경로 (회원가입 등)
+    vendor_locations: dict[str, str] = field(default_factory=dict)     # 위탁 업체 → 보관 위치 ("국내", "해외")
 
     @property
     def sub_vendors(self) -> dict[str, str]:
@@ -40,6 +41,7 @@ def _fetch() -> Registry:
         vendors={v["name"]: tuple(v.get("subcontractors") or []) for v in vendors},
         partners=tuple(p["name"] for p in partners),
         channels=tuple(channels),
+        vendor_locations={v["name"]: v["storage_location"] for v in vendors if v.get("storage_location")},
     )
 
 

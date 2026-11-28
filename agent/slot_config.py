@@ -12,7 +12,7 @@ def _re_entrust(s) -> bool:
 
 CONDITIONAL = {
     "counterparty_name": {
-        "issues": {"제공/위탁", "국외·AI"},
+        "issues": {"제공/위탁", "국외·AI", "마케팅"},
         "when": lambda s: s.counterparty not in (None, "none", "unknown"),
     },
     # 재위탁은 재수탁 업체가 어디에 보관하는지·학습에 쓰는지로 국외 이전·AI 학습 판정이 갈린다 → 모르면 묻는다

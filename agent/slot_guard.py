@@ -42,6 +42,12 @@ _RE_ENTRUST_WORDS = ("재위탁", "다시 위탁", "다시 맡", "재수탁", "�
 _AD_WORDS = ("광고", "홍보", "판촉", "쿠폰", "할인", "세일", "특가", "프로모션", "신상품 소식")
 # 등록 위탁 업체가 '하는 쪽'(주어)으로 나오는 표현: "F결제가 …", "D문자 쪽에서 …". 뒤에 글자가 붙으면 아님 ("F결제가능").
 _ACTOR_TAIL = r"(?:\s*(?:쪽|측))?\s*(?:가|이|에서|은|는)(?![가-힣])"
+# 민감정보(개인정보 보호법 제23조·시행령 제18조): 사상·신념, 노조·정당, 정치적 견해, 건강·성생활, 유전정보, 범죄경력,
+# 개인 식별용 생체인식정보, 인종·민족. 상담 녹취·구매 이력처럼 이 표현이 없는 정보는 민감정보로 보지 않는다.
+_SENSITIVE_WORDS = ("건강", "질병", "병력", "진료", "진단", "치료", "병원", "의료", "처방", "임신", "장애",
+                    "종교", "신념", "사상", "정치", "정당", "노조", "노동조합", "성생활", "성적 지향",
+                    "유전", "생체", "지문", "홍채", "안면 인식", "얼굴 인식", "음성 인식", "성문", "범죄", "전과",
+                    "인종", "민족")
 _RETENTION_WORDS = ("파기", "삭제", "보유기간", "보유 기간", "보존기간", "보존 기간", "분리보관", "분리 보관", "휴면")
 
 
@@ -138,6 +144,14 @@ def _resolve_with_registry(s: Slots, query: str, reg: Registry, notes: list[str]
         s.sub_vendor_name = s.sub_vendor_name or s.counterparty_name
         s.counterparty_name = parent
 
+    # 입점 판매자: 상대 이름이 비었고 등록된 판매자가 질문에 하나만 나오면 그 이름
+    sellers_in_q = _named_in(query, reg.partners)
+    if s.counterparty_name is None and len(sellers_in_q) == 1:
+        s.counterparty_name = sellers_in_q[0]
+        notes.append(f"counterparty_name: None -> {sellers_in_q[0]!r} (등록 판매자)")
+        if s.counterparty_relation is None:
+            s.counterparty_relation = "seller"
+
     # 고객 정보 수집 경로: 등록된 경로가 질문에 나오면 그 경로, 그리고 우리가 직접 모은 정보
     channel = next((c for c in _named_in(query, reg.channels)), None)
     if channel and not s.collection_channel:
@@ -146,6 +160,17 @@ def _resolve_with_registry(s: Slots, query: str, reg: Registry, notes: list[str]
     if channel and s.data_origin is None:
         s.data_origin = "our_member"
         notes.append(f"data_origin: None -> 'our_member' (수집 경로 {channel!r})")
+
+
+def sync_storage(s: Slots, notes: list[str] | None = None) -> None:
+    """합쳐진 보관·학습 슬롯(storage)을 따로 받은 보관 위치·AI 학습 슬롯과 맞춘다.
+    kb 쟁점 판정은 storage를, action 사내 판정은 storage_location·ai_training을 본다 → 둘이 어긋나면 결과가 갈린다.
+    추출 직후와 되묻기 답을 반영한 뒤 모두 부른다."""
+    derived = _storage_from(s.storage_location, s.ai_training)
+    if derived and s.storage != derived:
+        if notes is not None:
+            notes.append(f"storage: {s.storage!r} -> {derived!r} (보관 위치·AI 학습 슬롯 기준)")
+        s.storage = derived
 
 
 def _storage_from(location: str | None, training: str | None) -> str | None:
@@ -183,6 +208,13 @@ def normalize(slots: Slots, query: str, registry: Registry = EMPTY) -> tuple[Slo
         notes.append(f"counterparty: {s.counterparty!r} -> {fixed!r} (상대 업체 {name!r})")
         s.counterparty = fixed
 
+    # 2-0) 등록된 위탁 업체는 사내 데이터의 보관 위치를 따른다. 재위탁 문장의 '해외'는 재수탁 업체 이야기라
+    #      등록된 국내 수탁사를 해외 업체로 잡지 않는다.
+    if (s.counterparty == "foreign_vendor" and s.counterparty_name
+            and registry.vendor_locations.get(s.counterparty_name) == "국내"):
+        s.counterparty = "domestic_vendor"
+        notes.append(f"counterparty: 'foreign_vendor' -> 'domestic_vendor' (등록 수탁사 {s.counterparty_name!r} 국내 보관)")
+
     # 2-1) 등록되지 않은 해외 업체에 직접 맡기면 그 업체가 처리하는 곳이 국외다 (국외 사업자에 처리 위탁 = 국외 이전).
     #      등록 업체는 사내 데이터의 보관 위치를, 재위탁은 재수탁 업체의 위치를 따로 물어야 하므로 건드리지 않는다.
     if (s.counterparty == "foreign_vendor" and s.storage_location is None and not s.sub_vendor_name
@@ -196,18 +228,23 @@ def normalize(slots: Slots, query: str, registry: Registry = EMPTY) -> tuple[Slo
         s.storage_location = "foreign"
         notes.append(f"storage_location: None -> 'foreign' (재수탁 업체 {s.sub_vendor_name!r}, 해외 표현)")
 
-    # 2-2) 합쳐진 보관·학습 슬롯(storage)을 따로 받은 보관 위치·AI 학습 슬롯과 맞춘다.
-    #      kb 쟁점 판정은 storage를, action 사내 판정은 storage_location·ai_training을 본다 → 둘이 어긋나면 결과가 갈린다.
-    derived = _storage_from(s.storage_location, s.ai_training)
-    if derived and s.storage != derived:
-        notes.append(f"storage: {s.storage!r} -> {derived!r} (보관 위치·AI 학습 슬롯 기준)")
-        s.storage = derived
+    # 2-2) 합쳐진 보관·학습 슬롯(storage)
+    sync_storage(s, notes)
 
     # 2-3) '마케팅' 쟁점은 고객에게 광고성 정보를 보내는 것. 목적이 분석·통계이고 문장에 광고 표현이 없으면 뺀다
     #      ("마케팅팀이 구매 이력을 분석" → 부서 이름일 뿐 광고 발송이 아님).
     if "마케팅" in s.issue_type and s.purpose == "analytics" and not _mentions(query, _AD_WORDS):
         s.issue_type = [t for t in s.issue_type if t != "마케팅"]
         notes.append("issue_type: '마케팅' 제거 (분석 목적, 광고 표현 없음)")
+
+    # 2-4) 민감정보 쟁점·항목은 원문에 민감정보 표현이 있을 때만
+    if not _mentions(query, _SENSITIVE_WORDS):
+        if "민감정보" in s.issue_type:
+            s.issue_type = [t for t in s.issue_type if t != "민감정보"]
+            notes.append("issue_type: '민감정보' 제거 (민감정보 표현 없음)")
+        if s.data_items == "sensitive":
+            s.data_items = None
+            notes.append("data_items: 'sensitive' -> None (민감정보 표현 없음)")
 
     # 3) 보관·파기 쟁점은 원문에 파기·보유기간 표현이 있을 때만
     if "보관·파기" in s.issue_type and not _mentions(query, _RETENTION_WORDS):
@@ -219,7 +256,9 @@ def normalize(slots: Slots, query: str, registry: Registry = EMPTY) -> tuple[Slo
         notes.append("data_origin: 'our_member' -> None (원문 근거 없음)")
         s.data_origin = None
     elif s.data_origin == "third_party" and not _mentions(query, _THIRD_PARTY_WORDS):
-        notes.append("data_origin: 'third_party' -> None (원문 근거 없음)")
-        s.data_origin = None
+        # 등록된 수집 경로가 질문에 나왔으면 우리가 직접 모은 정보다
+        fixed = "our_member" if s.collection_channel else None
+        notes.append(f"data_origin: 'third_party' -> {fixed!r} (원문 근거 없음)")
+        s.data_origin = fixed
 
     return s, notes

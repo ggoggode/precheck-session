@@ -1,4 +1,5 @@
 import os
+import re
 import httpx2
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
@@ -9,7 +10,7 @@ from agent.state import AgentState
 from agent.kb_client import search as kb_search, classify as kb_classify
 from agent.action_client import review as action_review
 from agent.registry import load_registry
-from agent.slot_guard import normalize as guard_slots
+from agent.slot_guard import normalize as guard_slots, sync_storage
 from common.schemas import Slots, ExtractedSlots
 
 load_dotenv()
@@ -57,6 +58,7 @@ def apply_answers(state: AgentState) -> AgentState:
             if isinstance(value, str) and not value.strip():
                 value = None  # 직접입력 빈칸은 미응답으로 → 필요 시 다시 되묻기
             setattr(slots, key, value)
+    sync_storage(slots)  # 보관 위치·AI 학습 답을 합쳐진 storage에도 반영
     missing = compute_missing(slots)
     return {**state, "slots": slots, "missing": missing,
             "questions": _questions_for(missing),
@@ -79,6 +81,17 @@ def _article_of(key: str) -> str:
     return ":".join(key.split(":")[:2])
 
 
+_PART = re.compile(r"[hsor]\d+")  # 판례·결정문 조각 표시: 판시사항 h, 요지 s, 주문 o, 이유 r
+
+
+def _case_of(chunk_id: str) -> str:
+    # "PREC:2016do13263:r05@v1" -> "PREC:2016do13263" (조각 표시를 떼고 판례 단위로 묶는다)
+    parts = chunk_id.split("@")[0].split(":")
+    if len(parts) > 1 and _PART.fullmatch(parts[-1]):
+        parts = parts[:-1]
+    return ":".join(parts)
+
+
 # 시점·구속력 검증
 def validate(state: AgentState) -> AgentState:
     amended_map: dict[str, str] = {}
@@ -90,6 +103,17 @@ def validate(state: AgentState) -> AgentState:
         if amd and amd > amended_map.get(key, ""):
             amended_map[key] = amd
 
+    # 판례별로 개정된 인용 조문을 모은다. 같은 판례의 여러 조각에 나뉘어 있어도 경고 하나에 모두 적는다.
+    case_changed: dict[str, list[str]] = {}
+    for e in state["evidences"]:
+        if not e.get("decision_date"):
+            continue
+        arts = case_changed.setdefault(_case_of(e["chunk_id"]), [])
+        for art in e.get("cited_articles", []):
+            amd = amended_map.get(_article_of(art))
+            if amd and e["decision_date"] < amd and art not in arts:
+                arts.append(art)
+
     labeled = []
     seen_cases: set[str] = set()
     for e in state["evidences"]:
@@ -97,9 +121,8 @@ def validate(state: AgentState) -> AgentState:
         binding = BINDING.get(e["source_type"], "reference")
 
         if e.get("decision_date"):
-            changed = [art for art in e.get("cited_articles", [])
-                       if (amd := amended_map.get(_article_of(art))) and e["decision_date"] < amd]
-            case = ":".join(e["chunk_id"].split("@")[0].split(":")[:2])  # PREC:2016do13263:r05 -> PREC:2016do13263
+            case = _case_of(e["chunk_id"])
+            changed = case_changed.get(case, [])
             if changed and case not in seen_cases:
                 seen_cases.add(case)
                 warnings.append(f"이 판례({e['decision_date']}) 이후 {', '.join(changed)} 개정됨, 재확인 필요")
