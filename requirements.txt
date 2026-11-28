@@ -6,3 +6,4 @@ python-dotenv
 fastapi
 uvicorn
 httpx2
+pyjwt>=2.8

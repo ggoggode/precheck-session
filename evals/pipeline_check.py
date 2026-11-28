@@ -29,6 +29,7 @@ load_dotenv()  # agent 모듈이 import 시점에 KB_URL·ACTION_URL을 읽으�
 
 from agent import nodes  # noqa: E402
 from agent.action_client import ACTION_URL  # noqa: E402
+from agent.auth import service_headers  # noqa: E402
 from agent.kb_client import KB_URL, classify as kb_classify, search as kb_search  # noqa: E402
 from agent.slot_config import compute_missing  # noqa: E402
 
@@ -301,7 +302,8 @@ def _fill_answers(slots, overrides: dict):
 def _action_review(query: str, slots: dict, classify_result: dict, labeled: list[dict]) -> dict:
     body = {"session_id": "pipeline_check", "question": query, "slots": slots,
             "classify_result": classify_result, "evidences": labeled}
-    resp = httpx2.post(f"{ACTION_URL}/review", json=body, params={"save": "false"}, timeout=120)
+    resp = httpx2.post(f"{ACTION_URL}/review", json=body, params={"save": "false"}, timeout=120,
+                       headers=service_headers())
     resp.raise_for_status()
     return resp.json()
 

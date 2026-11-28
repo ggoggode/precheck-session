@@ -4,6 +4,7 @@ from common.schemas import Slots
 
 class AgentState(TypedDict):
     session_id: str         # 요청 추적용 (search/classify/review request_id)    
+    user_id: Optional[str]  # 검토를 요청한 사람의 사번 (action 이력에 요청자로 남긴다)
     query: str
     slots: Slots
     answers: dict           # {슬롯: 값}

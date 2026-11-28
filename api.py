@@ -3,7 +3,7 @@ import uuid
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -12,6 +12,7 @@ from agent.graph import build_graph, sqlite_checkpointer
 from agent.session_store import SessionStore
 from agent.kb_client import KBError
 from agent.action_client import ActionError
+from agent.auth import AUTH_COOKIE_NAME, read_token
 from agent import followup
 
 import logging
@@ -23,6 +24,7 @@ if _cors_origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_cors_origins,
+        allow_credentials=True,  # 로그인 쿠키
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -32,7 +34,7 @@ SESSION_DB_PATH = os.getenv("SESSION_DB_PATH", "sessions.sqlite3")
 graph = build_graph(sqlite_checkpointer(SESSION_DB_PATH))
 store = SessionStore(graph, SESSION_DB_PATH)
 
-INIT = {"session_id": "", "slots": None, "answers": {}, "missing": [], "questions": [],
+INIT = {"session_id": "", "user_id": None, "slots": None, "answers": {}, "missing": [], "questions": [],
         "ask_count": 0, "evidences": [], "labeled": [], "classify_result": {},
         "verdict": {}, "review_skipped": False, "final": {}, "step": ""
         }
@@ -62,6 +64,20 @@ class AnswerBody(BaseModel):
     answers: dict
 
 
+# 로그인 확인: action이 발급한 쿠키 토큰. 없거나 틀리면 401
+def current_user(request: Request) -> dict:
+    payload = read_token(request.cookies.get(AUTH_COOKIE_NAME))
+    if payload is None:
+        raise HTTPException(401, "로그인이 필요합니다.")
+    return payload
+
+
+def _check_access(sid: str, user: dict) -> None:
+    """로그인한 담당자·관리자는 개인정보보호팀 검토함을 함께 쓰므로 모든 세션을 본다. 세션이 없으면 404"""
+    if not store.exists(sid):
+        raise HTTPException(404, "세션 없음")
+
+
 # 응답 만들기
 def to_response(sid: str, s: dict) -> dict:
     if s["step"] in ("asking",):
@@ -83,26 +99,24 @@ def to_response(sid: str, s: dict) -> dict:
 
 # 세션 생성 API
 @app.post("/sessions")
-def create_session():
+def create_session(user: dict = Depends(current_user)):
     sid = f"sess_{uuid.uuid4().hex[:8]}"
-    store.create(sid)
+    store.create(sid, owner=user["sub"])
     return {"session_id": sid}
 
 
 # 질문 입력 API
 @app.post("/sessions/{sid}/messages")
-def post_message(sid: str, body: MessageBody):
-    if not store.exists(sid):
-        raise HTTPException(404, "세션 없음")
-    s = store.start(sid, {**INIT, "session_id": sid, "query": body.message})
+def post_message(sid: str, body: MessageBody, user: dict = Depends(current_user)):
+    _check_access(sid, user)
+    s = store.start(sid, {**INIT, "session_id": sid, "query": body.message, "user_id": user["sub"]})
     return to_response(sid, s)
 
 
 # 되묻기 답 API (멈춘 자리에서 이어 간다)
 @app.post("/sessions/{sid}/answers")
-def post_answers(sid: str, body: AnswerBody):
-    if not store.exists(sid):
-        raise HTTPException(404, "세션 없음")
+def post_answers(sid: str, body: AnswerBody, user: dict = Depends(current_user)):
+    _check_access(sid, user)
     if not store.waiting_answers(sid):
         raise HTTPException(409, "되묻기 중인 세션이 아님")
     s = store.resume(sid, body.answers)
@@ -111,9 +125,8 @@ def post_answers(sid: str, body: AnswerBody):
 
 # 현재 상태 API
 @app.get("/sessions/{sid}/state")
-def get_state(sid: str):
-    if not store.exists(sid):
-        raise HTTPException(404, "세션 없음")
+def get_state(sid: str, user: dict = Depends(current_user)):
+    _check_access(sid, user)
     s = store.state(sid) or {**INIT, "session_id": sid}
     return {"session_id": sid, "step": s["step"],
             "slots": s["slots"].model_dump() if s["slots"] else None,
@@ -121,10 +134,11 @@ def get_state(sid: str):
 
 # 추가 질의 API
 @app.post("/sessions/{sid}/followups")
-def post_followup(sid: str, body: followup.FollowupBody):
+def post_followup(sid: str, body: followup.FollowupBody, user: dict = Depends(current_user)):
     if not body.question.strip():
         raise HTTPException(422, "질문이 비어 있음")
     if store.exists(sid):
+        _check_access(sid, user)
         state = store.state(sid)
         ctx = followup.context_from_session(state) if state else None   # 질문 전이거나 되묻기 중이면 판정이 없다
         if ctx is None:

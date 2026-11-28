@@ -13,17 +13,26 @@ class SessionStore:
         self._lock = threading.Lock()
         with self._lock:
             self._conn.execute("CREATE TABLE IF NOT EXISTS precheck_sessions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)")
+            cols = {row[1] for row in self._conn.execute("PRAGMA table_info(precheck_sessions)")}
+            if "owner" not in cols:  # 로그인 전에 만든 파일에는 owner 열이 없다
+                self._conn.execute("ALTER TABLE precheck_sessions ADD COLUMN owner TEXT")
             self._conn.commit()
 
     @staticmethod
     def _config(sid: str) -> dict:
         return {"configurable": {"thread_id": sid}}
 
-    def create(self, sid: str) -> None:
+    def create(self, sid: str, owner: str | None = None) -> None:
         with self._lock:
-            self._conn.execute("INSERT INTO precheck_sessions (id, created_at) VALUES (?, ?)",
-                               (sid, datetime.now(timezone.utc).isoformat()))
+            self._conn.execute("INSERT INTO precheck_sessions (id, created_at, owner) VALUES (?, ?, ?)",
+                               (sid, datetime.now(timezone.utc).isoformat(), owner))
             self._conn.commit()
+
+    def owner(self, sid: str) -> str | None:
+        """세션을 만든 사람의 사번. 로그인 전에 만든 세션이면 None"""
+        with self._lock:
+            row = self._conn.execute("SELECT owner FROM precheck_sessions WHERE id = ?", (sid,)).fetchone()
+        return row[0] if row else None
 
     def exists(self, sid: str) -> bool:
         with self._lock:
