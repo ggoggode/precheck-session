@@ -1,16 +1,23 @@
 REQUIRED = {
     "제공/위탁": ["data_origin", "counterparty", "counterparty_use"],
-    "마케팅": ["counterparty", "purpose"],
+    "마케팅": ["data_origin", "counterparty", "purpose"],  # data_origin: 사내 판정(action)이 우리 역할을 정하는 데 필요
     "민감정보": ["data_items"],
     "국외·AI": ["counterparty", "storage_location", "ai_training"],
     "보관·파기": ["purpose", "data_items"],
 }
+
+def _re_entrust(s) -> bool:
+    return bool(s.sub_vendor_name) or s.counterparty_relation == "sub_vendor"
+
 
 CONDITIONAL = {
     "counterparty_name": {
         "issues": {"제공/위탁", "국외·AI"},
         "when": lambda s: s.counterparty not in (None, "none", "unknown"),
     },
+    # 재위탁은 재수탁 업체가 어디에 보관하는지·학습에 쓰는지로 국외 이전·AI 학습 판정이 갈린다 → 모르면 묻는다
+    "storage_location": {"issues": {"제공/위탁"}, "when": _re_entrust},
+    "ai_training": {"issues": {"제공/위탁"}, "when": _re_entrust},
 }
 
 QUESTIONS = {

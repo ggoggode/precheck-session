@@ -8,6 +8,8 @@ from agent.slot_config import QUESTIONS, compute_missing
 from agent.state import AgentState
 from agent.kb_client import search as kb_search, classify as kb_classify
 from agent.action_client import review as action_review
+from agent.registry import load_registry
+from agent.slot_guard import normalize as guard_slots
 from common.schemas import Slots, ExtractedSlots
 
 load_dotenv()
@@ -39,6 +41,7 @@ def _questions_for(missing: list[str]) -> list[dict]:
 def extract(state: AgentState) -> AgentState:
     extracted = extractor.invoke([("system", SYSTEM), ("human", state["query"])])
     slots = Slots(**extracted.model_dump())
+    slots, _ = guard_slots(slots, state["query"], load_registry())
     missing = compute_missing(slots)
     return {**state, "slots": slots, "missing": missing,
             "questions": _questions_for(missing),
@@ -88,15 +91,18 @@ def validate(state: AgentState) -> AgentState:
             amended_map[key] = amd
 
     labeled = []
+    seen_cases: set[str] = set()
     for e in state["evidences"]:
         warnings = []
         binding = BINDING.get(e["source_type"], "reference")
 
         if e.get("decision_date"):
-            for art in e.get("cited_articles", []):
-                amd = amended_map.get(_article_of(art))
-                if amd and e["decision_date"] < amd:
-                    warnings.append(f"이 사례({e['decision_date']}) 이후 {art} 개정됨, 재확인 필요")
+            changed = [art for art in e.get("cited_articles", [])
+                       if (amd := amended_map.get(_article_of(art))) and e["decision_date"] < amd]
+            case = ":".join(e["chunk_id"].split("@")[0].split(":")[:2])  # PREC:2016do13263:r05 -> PREC:2016do13263
+            if changed and case not in seen_cases:
+                seen_cases.add(case)
+                warnings.append(f"이 판례({e['decision_date']}) 이후 {', '.join(changed)} 개정됨, 재확인 필요")
 
         if e["status"] == "repealed":
             warnings.append("폐지된 조문")

@@ -17,6 +17,7 @@ class Slots(BaseModel):
     ai_training: Optional[Literal["yes", "no", "unknown"]] = None
     purpose_detail: Optional[str] = None              # 구체적 목적 (자유 입력)
     counterparty_relation: Optional[Literal["vendor", "sub_vendor", "seller", "third_party", "unknown"]] = None
+    collection_channel: Optional[str] = None          # 고객 정보 수집 경로 (사내 기준 데이터와 대조해 채움, 예: 회원가입)
     law_area: list[Literal["pipa", "network", "safety_notice"]] = Field(default_factory=lambda: ["pipa"])
 
 
