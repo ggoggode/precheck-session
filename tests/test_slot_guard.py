@@ -174,6 +174,44 @@ def test_marketing_issue_dropped_for_analysis_without_ads():
     assert "마케팅" in s.issue_type
 
 
+def test_delegated_feature_without_ads_is_not_marketing():
+    q = "상품 추천 기능 때문에 라임추천에 주문 내역을 넘겨요. 추천 기능만 맡아요"
+    s, _ = normalize(Slots(purpose="marketing", counterparty_use="delegated_only", issue_type=["제공/위탁", "마케팅"]), q, REG)
+    assert s.purpose == "service" and "마케팅" not in s.issue_type
+    # 광고·발송을 맡기면 그대로 마케팅
+    for q in ("라임문자로 회원에게 신상품 홍보를 맡겨요", "라임문자에 회원 대상 알림 문자 발송을 맡겨요"):
+        s, _ = normalize(Slots(purpose="marketing", counterparty_use="delegated_only"), q, REG)
+        assert s.purpose == "marketing"
+    # 상대가 자기 목적으로 쓰는 경우는 건드리지 않는다
+    s, _ = normalize(Slots(purpose="marketing", counterparty_use="own_use"), "판매자가 자기 상품 추천을 하겠대요", REG)
+    assert s.purpose == "marketing"
+
+
+def test_registered_vendor_storage_comes_from_registry_when_not_stated():
+    reg = Registry(vendors={"라임클라우드": (), "L택배": ()}, vendor_locations={"라임클라우드": "해외", "L택배": "국내"})
+    # 문장에 위치가 없으면 사내 기록
+    s, _ = normalize(Slots(counterparty_name="라임클라우드", storage="domestic_no_train"), "라임클라우드에 보관만 맡겨요", reg)
+    assert s.storage_location == "foreign" and s.storage == "foreign"
+    s, _ = normalize(Slots(counterparty_name="L택배", storage="foreign"), "L택배에 배송을 맡겨요", reg)
+    assert s.storage_location == "domestic" and s.storage != "foreign"
+    # 문장이 위치를 말하면 문장을 따른다 (2-0·2-1 규칙의 몫)
+    s, _ = normalize(Slots(counterparty_name="라임클라우드", storage_location="domestic"), "라임클라우드 국내 리전에 보관해요", reg)
+    assert s.storage_location == "domestic"
+    # 재위탁은 재수탁 업체의 위치를 따로 묻는다
+    s, _ = normalize(Slots(counterparty_name="라임클라우드", sub_vendor_name="별빛백업"), "라임클라우드가 별빛백업에 다시 맡겨요", reg)
+    assert s.storage_location is None
+
+
+def test_registered_vendor_analysis_is_delegated_service():
+    reg = Registry(vendors={"라임추천": ()})
+    q = "라임추천에 리뷰 분석을 맡기려고 주문 내역을 넘겨요. 그 일만 해요"
+    s, _ = normalize(Slots(purpose="analytics", counterparty_name="라임추천", counterparty_use="delegated_only"), q, reg)
+    assert s.purpose == "service"
+    # 등록되지 않은 업체의 분석은 그대로 둔다
+    s, _ = normalize(Slots(purpose="analytics", counterparty_name="모르는분석", counterparty_use="delegated_only"), q.replace("라임추천", "모르는분석"), reg)
+    assert s.purpose == "analytics"
+
+
 def test_re_entrustment_asks_storage_and_training():
     from agent.slot_config import compute_missing
     s = Slots(issue_type=["제공/위탁"], counterparty="domestic_vendor", counterparty_name="L택배",
