@@ -40,6 +40,8 @@ _THIRD_PARTY_WORDS = ("타사", "다른 회사", "고객사", "받은 정보", "
 # 재위탁 맥락 (kb text_only 규칙 re_entrust_stated와 같은 낱말)
 _RE_ENTRUST_WORDS = ("재위탁", "다시 위탁", "다시 맡", "재수탁", "하위 수탁", "하위 위탁")
 _AD_WORDS = ("광고", "홍보", "판촉", "쿠폰", "할인", "세일", "특가", "프로모션", "신상품 소식")
+# 고객에게 무언가를 보내는 표현. 광고 표현과 함께 광고성 정보 전송 쟁점의 근거가 된다
+_SEND_WORDS = ("문자", "알림톡", "메시지", "푸시", "이메일", "메일", "발송", "카톡", "DM", "전송")
 # 등록 위탁 업체가 '하는 쪽'(주어)으로 나오는 표현: "F결제가 …", "D문자 쪽에서 …". 뒤에 글자가 붙으면 아님 ("F결제가능").
 _ACTOR_TAIL = r"(?:\s*(?:쪽|측))?\s*(?:가|이|에서|은|는)(?![가-힣])"
 # 민감정보(개인정보 보호법 제23조·시행령 제18조): 사상·신념, 노조·정당, 정치적 견해, 건강·성생활, 유전정보, 범죄경력,
@@ -228,6 +230,19 @@ def normalize(slots: Slots, query: str, registry: Registry = EMPTY) -> tuple[Slo
         s.storage_location = "foreign"
         notes.append(f"storage_location: None -> 'foreign' (재수탁 업체 {s.sub_vendor_name!r}, 해외 표현)")
 
+    # 2-1c) 등록 위탁 업체에 직접 맡길 때 문장이 보관 위치(국내·해외)를 말하지 않으면 사내 데이터의 보관 위치를 쓴다
+    #       ("H클라우드에 보관만 맡겨요" → 사내 기록상 해외 보관). 재위탁은 재수탁 업체의 위치를 따로 묻는다.
+    registered_loc = registry.vendor_locations.get(s.counterparty_name or "")
+    if (registered_loc and not s.sub_vendor_name
+            and not _mentions(query, _FOREIGN_WORDS) and not _mentions(query, ("국내",))):
+        fixed = "foreign" if registered_loc == "해외" else "domestic"
+        if s.storage_location != fixed:
+            notes.append(f"storage_location: {s.storage_location!r} -> {fixed!r} (등록 수탁사 {s.counterparty_name!r} {registered_loc} 보관)")
+            s.storage_location = fixed
+        if s.storage == "foreign" and fixed == "domestic":
+            notes.append("storage: 'foreign' -> None (등록 수탁사 국내 보관)")
+            s.storage = None
+
     # 2-2) 합쳐진 보관·학습 슬롯(storage)
     sync_storage(s, notes)
 
@@ -236,6 +251,17 @@ def normalize(slots: Slots, query: str, registry: Registry = EMPTY) -> tuple[Slo
     if "마케팅" in s.issue_type and s.purpose == "analytics" and not _mentions(query, _AD_WORDS):
         s.issue_type = [t for t in s.issue_type if t != "마케팅"]
         notes.append("issue_type: '마케팅' 제거 (분석 목적, 광고 표현 없음)")
+
+    # 2-3b) 업체에 맡기는 일이 광고·발송이 아니면 마케팅 목적이 아니다
+    #       ("상품 추천 기능을 J추천에 맡김" → 서비스 기능 위탁이지 광고성 정보 전송이 아님).
+    #       등록 위탁 업체가 맡은 일만 하면 분석이라도 우리 서비스 업무를 대신 하는 것이다.
+    no_ads = not _mentions(query, _AD_WORDS) and not _mentions(query, _SEND_WORDS)
+    registered = (s.counterparty_name or "") in registry.vendors
+    if (s.counterparty_use == "delegated_only" and no_ads
+            and (s.purpose == "marketing" or (s.purpose == "analytics" and registered))):
+        notes.append(f"purpose: {s.purpose!r} -> 'service' (맡기는 일에 광고·발송 표현 없음)")
+        s.purpose = "service"
+        s.issue_type = [t for t in s.issue_type if t != "마케팅"]
 
     # 2-4) 민감정보 쟁점·항목은 원문에 민감정보 표현이 있을 때만
     if not _mentions(query, _SENSITIVE_WORDS):

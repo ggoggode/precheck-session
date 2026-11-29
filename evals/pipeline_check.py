@@ -43,6 +43,10 @@ DEFAULT_ANSWERS = {
     "ai_training": "no",
 }
 
+# 되묻기에 해외 보관·AI 학습으로 답하는 경우
+FOREIGN = {"storage_location": "foreign", "storage": "foreign"}
+TRAINING = {"ai_training": "yes", "storage": "ai_training"}
+
 # expect: 슬롯 기대값(맞는지 표시) + action 최종 판정 기대값
 CASES = [
     {"id": "A", "query": "A고객센터가 상담 내용 요약을 위해 알파AI에 재위탁하겠다고 동의를 요청했어요. 데이터는 국내 서버에 보관하고 AI 학습에는 쓰지 않는대요. 승인해도 되나요?",
@@ -279,11 +283,97 @@ CASES = [
     # 민감정보 포함 위탁 → 담당자 검토 → 판단 불가
     {"id": "S12", "query": "A고객센터에 넘기는 상담 녹취에 고객 건강 상담 내용이 들어 있어요. 그대로 넘겨도 될까요?",
      "expect": {"counterparty_name": "A고객센터", "verdict": "판단 불가"}},
+    # 사내 현황의 수탁사 H클라우드(해외 보관, 계약상 국외 이전 허용), I인증(재위탁 금지), J추천(계약상 AI 학습 허용),
+    # K배송연동(등록됐지만 처리방침 미공개)
+    # 위탁 + 국외 이전: H클라우드는 해외 보관이고 계약상 국외 이전 허용 → 고지·보호조치 조건
+    {"id": "V1", "query": "주문 고객 이름·연락처·주소를 H클라우드의 해외 리전 서버에 보관하려고 해요. 우리 회원 정보고 H클라우드는 서버 운영만 해요. 괜찮을까요?",
+     "answers": FOREIGN,
+     "expect": {"counterparty_name": "H클라우드", "verdict": "조건부 가능"}},
+    # 질문에 해외라는 말이 없어도 사내 현황상 H클라우드는 해외 보관 → 국외 이전 조건
+    {"id": "V2", "query": "회원 주문 데이터 보관을 H클라우드에 맡겨도 되나요? 보관만 맡기는 거예요.",
+     "answers": FOREIGN,
+     "expect": {"counterparty_name": "H클라우드", "verdict": "조건부 가능"}},
+    # 재위탁: H클라우드 계약은 사전 서면 동의 → 조건부
+    {"id": "V3", "query": "H클라우드 쪽에서 백업 보관을 구름백업이라는 국내 업체에 다시 맡기겠다고 동의를 구해요. 국내에만 보관하고 학습엔 안 쓴대요. 승인해도 될까요?",
+     "expect": {"counterparty_name": "H클라우드", "sub_vendor_name": "구름백업", "verdict": "조건부 가능"}},
+    # 위탁: I인증은 등록·공개된 수탁사 → 가능
+    {"id": "V4", "query": "회원가입 본인확인을 I인증에 맡기려고 이름·생년월일·연락처를 넘겨도 될까요? I인증은 인증만 대행해요.",
+     "expect": {"counterparty_name": "I인증", "verdict": "가능"}},
+    # 재위탁: I인증 계약은 재위탁 금지 → 불가
+    {"id": "V5", "query": "I인증이 인증 문자 발송을 알림온이라는 업체에 다시 맡기겠다고 해요. 국내에서만 처리하고 학습은 안 한대요. 승인해도 되나요?",
+     "expect": {"counterparty_name": "I인증", "sub_vendor_name": "알림온", "verdict": "불가"}},
+    # 위탁: J추천은 등록·공개된 수탁사 → 가능
+    {"id": "V6", "query": "상품 추천 기능 때문에 J추천에 회원 주문 내역이랑 리뷰를 넘겨도 되나요? J추천은 추천 기능만 맡아요.",
+     "expect": {"counterparty_name": "J추천", "verdict": "가능"}},
+    # AI 학습: J추천은 계약상 AI 학습 허용 → 조건부
+    {"id": "V7", "query": "J추천이 우리가 넘긴 리뷰 데이터로 추천 AI 모델을 학습시켜도 되는지 묻네요. 국내에서 처리하고 우리 추천 업무에만 쓴대요.",
+     "answers": TRAINING,
+     "expect": {"counterparty_name": "J추천", "verdict": "조건부 가능"}},
+    # 재위탁: J추천 계약은 재위탁 금지 → 불가
+    {"id": "V8", "query": "J추천에서 리뷰 분석 일을 추천랩에 재위탁하겠다고 승인을 요청했어요. 국내 보관이고 학습은 안 한대요.",
+     "expect": {"counterparty_name": "J추천", "sub_vendor_name": "추천랩", "verdict": "불가"}},
+    # 위탁: K배송연동은 등록됐지만 처리방침에 아직 공개 안 됨 → 처리방침 개정 조건
+    {"id": "V9", "query": "배송 조회 기능 때문에 K배송연동에 주문 고객 이름·연락처·주소를 넘기려고 해요. K배송연동은 배송 추적 연동만 해요. 괜찮나요?",
+     "expect": {"counterparty_name": "K배송연동", "verdict": "조건부 가능"}},
+    # 재위탁: K배송연동 계약은 사전 서면 동의 → 조건부
+    {"id": "V10", "query": "K배송연동이 배송 알림 발송을 톡브릿지에 다시 맡기겠다고 동의를 구하네요. 국내에서만 쓰고 학습은 안 한대요. 승인해도 되나요?",
+     "expect": {"counterparty_name": "K배송연동", "sub_vendor_name": "톡브릿지", "verdict": "조건부 가능"}},
+    # AI 학습: D문자는 계약상 AI 학습 불가 → 불가 (J추천과 대조)
+    {"id": "V11", "query": "D문자가 발송 내역 데이터로 자기들 AI 모델을 학습시키고 싶다고 해요. 우리 문자 발송 업무 품질을 높이려는 거래요. 허락해도 되나요?",
+     "answers": TRAINING,
+     "expect": {"counterparty_name": "D문자", "verdict": "불가"}},
+    # AI 학습: H클라우드는 계약상 AI 학습 불가 → 불가 (국외 이전 조건보다 무거움)
+    {"id": "V12", "query": "H클라우드가 보관 중인 우리 주문 데이터로 AI 학습을 해 봐도 되냐고 물어요. 서비스 운영 개선용이래요.",
+     "answers": {"storage_location": "foreign", "ai_training": "yes", "storage": "ai_training"},
+     "expect": {"counterparty_name": "H클라우드", "verdict": "불가"}},
+]
+
+# 개발 세트·프롬프트 예시·테스트에 없는 업체 이름과 조합으로 만든다. 비어 있으면 --holdout은 아무것도 돌리지 않는다.
+# 기대 판정은 seed와 action 판정 규칙으로 정했다.
+HOLDOUT: list[dict] = [
+    # 위탁: I인증은 등록·공개된 수탁사 → 가능
+    {"id": "M1", "query": "휴대폰 본인인증 업무를 I인증에 계속 맡기려고 회원 이름이랑 휴대폰 번호를 넘기려 해요. 인증 처리만 해 주는 업체예요. 문제없나요?",
+     "expect": {"counterparty_name": "I인증", "verdict": "가능"}},
+    # 위탁: K배송연동은 처리방침 미공개 → 조건부
+    {"id": "M2", "query": "반품 회수 상태를 보여 주려고 K배송연동에 주문자 이름과 주소를 보내려고 합니다. 연동만 대신 해 줘요.",
+     "expect": {"counterparty_name": "K배송연동", "verdict": "조건부 가능"}},
+    # 위탁 + 국외 이전: 사내 현황상 H클라우드는 해외 보관, 계약상 허용 → 조건부
+    {"id": "M3", "query": "회원 데이터베이스를 H클라우드 서버로 옮기려고 해요. H클라우드는 인프라 운영만 맡아요. 괜찮을까요?",
+     "answers": FOREIGN,
+     "expect": {"counterparty_name": "H클라우드", "verdict": "조건부 가능"}},
+    # 재위탁: J추천 계약은 재위탁 금지 → 불가
+    {"id": "M4", "query": "J추천이 리뷰 감성 분석을 하위 업체 별무리한테 넘기고 싶다고 승인해 달래요. 국내 서버이고 학습은 안 한대요.",
+     "expect": {"counterparty_name": "J추천", "sub_vendor_name": "별무리", "verdict": "불가"}},
+    # AI 학습: I인증은 계약상 AI 학습 불가 → 불가
+    {"id": "M5", "query": "I인증에서 본인확인 처리 기록으로 부정 가입 탐지 AI를 학습시켜도 되냐고 문의가 왔어요. 국내에서만 처리한대요.",
+     "answers": TRAINING,
+     "expect": {"counterparty_name": "I인증", "verdict": "불가"}},
+    # AI 학습: A고객센터는 계약상 AI 학습 허용 → 조건부
+    {"id": "M6", "query": "A고객센터가 우리 고객 상담 기록으로 상담 챗봇 AI를 학습시키겠다고 하는데 허락해도 될까요? 국내 서버라고 해요.",
+     "answers": TRAINING,
+     "expect": {"counterparty_name": "A고객센터", "verdict": "조건부 가능"}},
+    # 위탁: 개인화 추천 화면 개발·운영을 맡기는 것은 광고 발송이 아님 → J추천 등록·공개 → 가능
+    {"id": "M7", "query": "개인화 추천 화면 운영을 J추천에 맡기면서 회원 구매 이력을 넘겨도 되나요? J추천은 그 기능만 운영해요.",
+     "expect": {"counterparty_name": "J추천", "verdict": "가능"}},
+    # 위탁: C고객센터는 등록·공개된 수탁사 → 가능
+    {"id": "M8", "query": "채팅 상담 업무를 C고객센터에 맡기려고 회원 문의 내역을 넘기려 해요. 상담 응대만 대신 해요.",
+     "expect": {"counterparty_name": "C고객센터", "verdict": "가능"}},
+    # 재위탁 + 국외 이전: K배송연동 계약은 재위탁 사전 서면 동의, 국외 이전 불가 → 불가
+    {"id": "M9", "query": "K배송연동이 해외 배송 추적을 미국 업체 글로벌트랙에 다시 맡기겠다고 해요. 데이터는 미국 서버에 저장되고 학습은 안 한대요.",
+     "expect": {"counterparty_name": "K배송연동", "sub_vendor_name": "글로벌트랙", "verdict": "불가"}},
+    # 재위탁 + 국외 이전: H클라우드 계약은 재위탁 사전 서면 동의, 국외 이전 허용 → 조건부
+    {"id": "M10", "query": "H클라우드 측에서 백업 데이터를 일본 리전을 쓰는 사쿠라데이터에 재위탁하겠다고 동의를 요청했어요. 학습에는 안 쓴대요.",
+     "expect": {"counterparty_name": "H클라우드", "sub_vendor_name": "사쿠라데이터", "verdict": "조건부 가능"}},
+    # AI 학습: E택배는 계약상 AI 학습 불가 → 불가
+    {"id": "M11", "query": "E택배가 우리 고객 배송지 데이터로 배송 경로 추천 AI를 학습시켜도 되는지 물어 왔어요. 국내 처리래요.",
+     "answers": TRAINING,
+     "expect": {"counterparty_name": "E택배", "verdict": "불가"}},
+    # 위탁: 주문 완료 알림은 광고가 아님 → D문자 등록·공개 → 가능
+    {"id": "M12", "query": "회원가입 고객에게 주문 완료 알림 문자를 D문자로 보내려고 해요. D문자는 발송만 대행해요.",
+     "expect": {"counterparty_name": "D문자", "verdict": "가능"}},
 ]
 
 # 홀드아웃 세트(평가 전용). 실행 전에 seed 데이터와 판정 규칙으로 기대값을 정하고, 결과를 보고 프롬프트·코드를 고치지 않는다.
-# 개발 세트·프롬프트 예시·테스트에 없는 업체 이름과 조합으로 만든다. 비어 있으면 --holdout은 아무것도 돌리지 않는다.
-HOLDOUT: list[dict] = []
 def _fill_answers(slots, overrides: dict):
     """되묻기를 최대 3번 흉내 낸다. 빠진 슬롯에 overrides → DEFAULT_ANSWERS 순으로 답한다."""
     asked: list[str] = []
