@@ -9,6 +9,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from agent import tracing
 from agent.kb_client import KB_URL, KBError, _client as _kb_client, search as kb_search
 from agent.prompts import load_prompt
 from common.schemas import Slots
@@ -158,10 +159,11 @@ def build_prompt(ctx: dict, evidences: list[dict], history: list[FollowupTurn], 
     return "\n".join(lines)
 
 
-def answer(ctx: dict, body: FollowupBody, request_id: str = "") -> dict:
+def answer(ctx: dict, body: FollowupBody, request_id: str = "", user_id: str | None = None) -> dict:
     evidences = _with_new_evidences(ctx, body.question, request_id)
     prompt = build_prompt(ctx, evidences, body.history, body.question)
-    out: FollowupAnswer = _get_answerer().invoke([("system", SYSTEM), ("human", prompt)])
+    config = tracing.run_config("followup", session_id=request_id or None, user_id=user_id)
+    out: FollowupAnswer = _get_answerer().invoke([("system", SYSTEM), ("human", prompt)], config=config)
 
     by_id = {e["chunk_id"]: e for e in evidences}
     used = [by_id[i] for i in dict.fromkeys(out.evidence_ids) if i in by_id]   # 없는 id는 버린다

@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 
 from langgraph.types import Command
 
+from agent import tracing
+
 
 class SessionStore:
     def __init__(self, graph, db_path: str):
@@ -47,10 +49,15 @@ class SessionStore:
         """되묻기에서 멈춰 답을 기다리는 중인지"""
         return bool(self.graph.get_state(self._config(sid)).interrupts)
 
+    def _run_config(self, sid: str, name: str, user_id: str | None) -> dict:
+        """그래프 실행용 config: 체크포인터 thread_id + 추적 설정(켜져 있을 때)"""
+        return {**self._config(sid), **tracing.run_config(name, session_id=sid, user_id=user_id)}
+
     def start(self, sid: str, initial: dict) -> dict:
-        self.graph.invoke(initial, self._config(sid))
+        self.graph.invoke(initial, self._run_config(sid, "review", initial.get("user_id")))
         return self.state(sid)
 
     def resume(self, sid: str, answers: dict) -> dict:
-        self.graph.invoke(Command(resume={"answers": answers}), self._config(sid))
+        user_id = (self.state(sid) or {}).get("user_id")
+        self.graph.invoke(Command(resume={"answers": answers}), self._run_config(sid, "review_resume", user_id))
         return self.state(sid)

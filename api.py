@@ -147,4 +147,4 @@ def post_followup(sid: str, body: followup.FollowupBody, user: dict = Depends(cu
         ctx = followup.context_from_body(body.context)   # 서버 재시작 등으로 세션이 없을 때
     else:
         raise HTTPException(404, "세션 없음")
-    return {"session_id": sid, **followup.answer(ctx, body, request_id=sid)}
+    return {"session_id": sid, **followup.answer(ctx, body, request_id=sid, user_id=user["sub"])}
